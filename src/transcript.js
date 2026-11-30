@@ -645,3 +645,25 @@ export class SkillTracker {
     return [...this.skills.values()].reverse();
   }
 }
+
+// ------------------------------------------------------------ Claude background sessions
+
+/** Short id from the output of `claude --bg` ("backgrounded · 1c798fed · name"), or "". */
+export function parseBackgrounded(text) {
+  const m = /backgrounded\s*·\s*([0-9a-f]{6,})/.exec(String(text || ""));
+  return m ? m[1] : "";
+}
+
+/** Background session of this conversation in `claude agents --json`, or null. */
+export function findBackgroundSession(agents, sessionId) {
+  if (!sessionId || !Array.isArray(agents)) return null;
+  return agents.find((x) => x && x.kind === "background" && x.sessionId === sessionId) || null;
+}
+
+/**
+ * Tab state for a background session's `state` in `claude agents --json`. "blocked" only means the
+ * session waits for input; permission prompts come in through the hooks.
+ */
+export function backgroundState(state) {
+  return { working: "busy", done: "done" }[state] || "";
+}

@@ -34,6 +34,7 @@ export const DEFAULT_SETTINGS = {
   agyHiddenModels: "", // comma-separated terms; agy models whose id or label contains one are left out of all pickers
   notify: "unseen", // unseen | off
   claudeTaskTools: true, // CLAUDE_CODE_ENABLE_TODO_TOOLS for plugin sessions (task list → progress row)
+  claudeBackground: false, // run Claude sessions as background sessions (claude --bg) and attach to them
   autoResume: true,
   autoResumeMessage: "",
   noteContext: true,
@@ -217,6 +218,15 @@ export class SidecarSettingTab extends PluginSettingTab {
       .addToggle((tg) =>
         tg.setValue(s.claudeTaskTools !== false).onChange((v) => {
           s.claudeTaskTools = v;
+          save();
+        }),
+      );
+    new Setting(el)
+      .setName(t("set.claudeBackground"))
+      .setDesc(t("set.claudeBackgroundDesc"))
+      .addToggle((tg) =>
+        tg.setValue(!!s.claudeBackground).onChange((v) => {
+          s.claudeBackground = v;
           save();
         }),
       );

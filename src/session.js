@@ -10,10 +10,10 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import PTY_HELPER from "./py/pty_helper.py";
 import fs from "fs";
 import path from "path";
-import { AGENTS, CACHE_DIR, agyLastConversation, buildEnv, mention } from "./util";
+import { AGENTS, CACHE_DIR, agyLastConversation, buildEnv, mention, run, uuid } from "./util";
 import { webglBroken } from "./render";
 import { t } from "./i18n";
-import { creditsShown, osc52Text } from "./transcript";
+import { backgroundState, creditsShown, findBackgroundSession, osc52Text, parseBackgrounded } from "./transcript";
 import { crossLineLinks, findPathCandidates, findWikilinks } from "./schedule";
 
 // Processes that are shutting down. Kept on window so it survives a plugin reload.
@@ -167,6 +167,10 @@ export class TerminalSession {
   }
   get running() {
     return !!this.proc;
+  }
+  /** Claude session kept in Claude's background daemon (setting "Keep Claude sessions running"). */
+  get bgMode() {
+    return !!this.plugin.settings.claudeBackground && this.st.agent === "claude" && !(this.st.fork && this.st.forkFrom);
   }
   entry() {
     return this.plugin.store.find(this.st.agent, this.st.sessionId);
@@ -512,7 +516,8 @@ export class TerminalSession {
     }
     let cmd;
     try {
-      cmd = this.plugin.buildCommand(this.st);
+      cmd = this.bgMode ? await this.backgroundCommand() : this.plugin.buildCommand(this.st);
+      if (!this.term) return;
     } catch (e) {
       this.term.write(`\x1b[31m${e.message}\x1b[0m\r\n`);
       this.started = false;
@@ -539,7 +544,7 @@ export class TerminalSession {
     this.term.write(`\x1b[2m▶ ${pretty}\x1b[0m\r\n`);
     const argv = ["-I", "-B", "-c", PTY_HELPER, String(rows), String(cols), shell, "-l", "-c", 'exec "$@"', "sidecar-agent", cmd.bin, ...cmd.args];
     const env = this.plugin.agentEnv();
-    if (this.st.agent === "claude") {
+    if (this.st.agent === "claude" && !cmd.attach) {
       env.SIDECAR_AGENT_SESSION_FILE = this.watchSessionFile();
       env.SIDECAR_AGENT_STATE_FILE = this.watchStateFile();
       // Claude Code switched its task list tools off by default for current models; the progress row needs them
@@ -550,6 +555,7 @@ export class TerminalSession {
     this.proc = proc;
     this.startedAt = Date.now();
     this.readyAt = 0;
+    if (cmd.initialState) this.setAgentState(cmd.initialState, "", { quiet: true });
     proc.stdout.on("data", (d) => {
       this.term?.write(d);
       if (!this.readyAt) {
@@ -572,6 +578,59 @@ export class TerminalSession {
     if (this.st.agent === "agy" && !this.st.sessionId) this.plugin.detectAgyConversation(this, agyLastBefore);
     this.changed();
     this.plugin.saveLayoutSoon();
+  }
+
+  /**
+   * Background mode: attaches to the running background session of this conversation, or starts one
+   * with `claude --bg` first. The hook files are named after a key stored with the tab, so a
+   * session started before a reload still reports to the same files afterwards.
+   */
+  async backgroundCommand() {
+    const p = this.plugin;
+    const bin = p.claudePath();
+    if (!bin) throw new Error(t("err.noClaude"));
+    if (this.stopping) await this.stopping;
+    this.st.bgKey ||= uuid().slice(0, 8);
+    const env = { SIDECAR_AGENT_SESSION_FILE: this.watchSessionFile(), SIDECAR_AGENT_STATE_FILE: this.watchStateFile() };
+    if (p.settings.claudeTaskTools !== false) env.CLAUDE_CODE_ENABLE_TODO_TOOLS = "1";
+    const sid = this.st.sessionId;
+    let live = findBackgroundSession(sid ? await p.claudeAgents() : [], sid);
+    // A stopped entry (no process) would make --bg --resume start a copy under a new id
+    if (live && !live.pid) {
+      await p.claudeStop(live.id);
+      live = null;
+    }
+    if (live) {
+      // Already running: a pending first message cannot go on the command line, put it in the input line
+      if (this.st.initialPrompt) this.queueInsert(this.st.initialPrompt, true);
+    } else {
+      const cmd = p.buildCommand(this.st, { background: true, env });
+      this.term?.write(`\x1b[2m▶ ${t("term.bgStarting")}\x1b[0m\r\n`);
+      const shell = p.settings.shell || process.env.SHELL || "/bin/zsh";
+      const { stdout, stderr } = await run(shell, ["-l", "-c", 'exec "$@"', "sidecar-agent", cmd.bin, ...cmd.args], {
+        cwd: p.vaultPath,
+        env: buildEnv(p.agentEnv()),
+        timeout: 60000,
+      });
+      const short = parseBackgrounded(stdout + stderr);
+      if (!short) throw new Error((stderr || stdout || "claude --bg").trim());
+      const found = (await p.claudeAgents()).find((x) => x.id === short);
+      if (found?.sessionId) this.setSessionId(found.sessionId);
+      live = found || { id: short, state: "working" };
+    }
+    this.bgId = live.id;
+    return { bin, args: ["attach", live.id], attach: true, initialState: backgroundState(live.state) };
+  }
+
+  /** Stops the background session behind this tab (closing the tab, model switch, restart). */
+  stopBackground() {
+    const id = this.bgId || (this.st.bgKey && this.st.sessionId ? this.st.sessionId.slice(0, 8) : null);
+    this.bgId = null;
+    if (!id) return;
+    this.bgStopped = true;
+    this.stopping = this.plugin.claudeStop(id).finally(() => {
+      this.stopping = null;
+    });
   }
 
   /** Insert text once the program's prompt line is ready (shortly after the first output). */
@@ -626,7 +685,9 @@ export class TerminalSession {
     else this.plugin.onAgentState(this, prev, state, msg);
   }
 
-  kill() {
+  /** Ends the terminal process. In background mode that only detaches, unless stop is set. */
+  kill({ stop = false } = {}) {
+    if (stop && this.st.bgKey) this.stopBackground();
     const p = this.proc;
     this.proc = null;
     if (!p) return;
@@ -653,12 +714,13 @@ export class TerminalSession {
 
   /** Per-terminal file the SessionStart hook writes the current Claude session id to (see session_hook.py). */
   watchSessionFile() {
-    const file = path.join(CACHE_DIR, `session-${process.pid}-${this.uid}.json`);
+    const bg = this.bgMode && this.st.bgKey;
+    const file = path.join(CACHE_DIR, bg ? `bg-session-${bg}.json` : `session-${process.pid}-${this.uid}.json`);
     if (this.sessionFile === file) return file;
     this.unwatchSessionFile();
     try {
       fs.mkdirSync(CACHE_DIR, { recursive: true });
-      fs.rmSync(file, { force: true });
+      if (!bg) fs.rmSync(file, { force: true });
     } catch {
       // not critical: without the file the panel simply keeps the old id
     }
@@ -676,12 +738,13 @@ export class TerminalSession {
 
   /** Per-terminal file the state hook writes "busy / waiting / done" to (see state_hook.py). */
   watchStateFile() {
-    const file = path.join(CACHE_DIR, `state-${process.pid}-${this.uid}.json`);
+    const bg = this.bgMode && this.st.bgKey;
+    const file = path.join(CACHE_DIR, bg ? `bg-state-${bg}.json` : `state-${process.pid}-${this.uid}.json`);
     if (this.stateFile === file) return file;
     this.unwatchStateFile();
     try {
       fs.mkdirSync(CACHE_DIR, { recursive: true });
-      fs.rmSync(file, { force: true });
+      if (!bg) fs.rmSync(file, { force: true });
     } catch {
       // not critical: without the file there are no state dots
     }
@@ -706,7 +769,8 @@ export class TerminalSession {
     if (!this.stateFile) return;
     fs.unwatchFile(this.stateFile);
     try {
-      fs.rmSync(this.stateFile, { force: true });
+      // A background session still running keeps writing to its file after a reload
+      if (!this.st.bgKey || this.bgStopped) fs.rmSync(this.stateFile, { force: true });
     } catch {
       // already gone
     }
@@ -722,15 +786,16 @@ export class TerminalSession {
     if (!this.sessionFile) return;
     fs.unwatchFile(this.sessionFile);
     try {
-      fs.rmSync(this.sessionFile, { force: true });
+      // A background session still running keeps writing to its file after a reload
+      if (!this.st.bgKey || this.bgStopped) fs.rmSync(this.sessionFile, { force: true });
     } catch {
       // already gone
     }
     this.sessionFile = null;
   }
 
-  dispose() {
-    this.kill();
+  dispose({ stop = false } = {}) {
+    this.kill({ stop });
     this.unwatchFiles();
     window.clearTimeout(this.jumpTimer);
     this.resizeObs?.disconnect();

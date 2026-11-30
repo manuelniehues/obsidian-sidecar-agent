@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.21.0
+
+- New setting "Keep Claude sessions running in the background" (off by default). Claude sessions then run as Claude Code background sessions (`claude --bg`) and the tab shows them with `claude attach`. Reloading or updating the plugin, restarting Obsidian or quitting it no longer cuts off a running answer: the work goes on, and the tab reattaches when you show it again. State dots, notifications and the reading view work as before.
+- Closing a tab, switching the model and "Restart" stop the background session; a model switch continues it under the same id. Note that a background session keeps running (and using your plan) after you quit Obsidian until it is done or you close its tab, and it shows in the Claude app.
+- "Reload when idle" no longer waits for background sessions; it still waits for Antigravity sessions and for sessions started without the setting.
+
 ## 1.20.0
 
 - Antigravity sessions now resume by themselves after a used-up quota, like Claude sessions: when agy stops with "Individual quota reached", the plugin sends the resume message one minute after the reset time agy reports. The info row shows "⏳ Resume hh:mm", a click cancels. Obsidian and the session must stay open; switching off "Resume after usage limit" turns it off for both agents.

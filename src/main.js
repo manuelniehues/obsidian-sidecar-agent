@@ -268,8 +268,9 @@ export default class SidecarAgentPlugin extends Plugin {
 
   // ---------------------------------------------------------------- start commands
   /** Builds the program call from a session state. */
-  buildCommand(st) {
+  buildCommand(st, opts = {}) {
     const s = this.settings;
+    const bg = !!opts.background;
     const args = [];
     let stateUpdate = null;
     let prompt = st.initialPrompt || "";
@@ -303,6 +304,9 @@ export default class SidecarAgentPlugin extends Plugin {
         }
       }
       if (s.claudeTheme === "ansi") extra.theme = this.writeClaudeTheme() || (isDarkTheme() ? "dark-ansi" : "light-ansi");
+      // A background session runs in Claude's daemon and does not inherit the panel's environment:
+      // the hook files and switches go in through the settings instead.
+      if (bg) extra.env = { ...this.agentEnv(), ...(opts.env || {}) };
       args.push("--settings", JSON.stringify(extra));
       if (st.skipPermissions) args.push("--dangerously-skip-permissions");
       else if (s.claudePermissionMode) args.push("--permission-mode", s.claudePermissionMode);
@@ -315,13 +319,15 @@ export default class SidecarAgentPlugin extends Plugin {
         stateUpdate = { sessionId: id, fork: false, forkFrom: undefined, mode: "resume" };
       } else if (st.sessionId && this.store.claudeSessionExists(st.sessionId)) {
         args.push("--resume", st.sessionId);
-      } else {
+      } else if (!bg) {
+        // --bg assigns the id itself and ignores --session-id; the caller reads it from the output
         const id = st.sessionId || uuid();
         args.push("--session-id", id);
         if (id !== st.sessionId) stateUpdate = { sessionId: id };
       }
       if (name) args.push("--name", name);
       if (prompt) args.push(prompt.startsWith("-") ? ` ${prompt}` : prompt);
+      if (bg) args.unshift("--bg");
       return { bin, args, stateUpdate };
     }
     if (st.agent === "agy") {
@@ -999,6 +1005,8 @@ export default class SidecarAgentPlugin extends Plugin {
     let agents = null;
     for (const s of this.terminals) {
       if (!s.running) continue;
+      // Background sessions keep working through a reload: the panel only reattaches
+      if (s.bgId) continue;
       if (s.agentState === "busy" || s.agentState === "waiting") {
         out.push(s);
         continue;
@@ -1689,7 +1697,23 @@ export default class SidecarAgentPlugin extends Plugin {
   /** Is this Claude session producing an answer right now? */
   async claudeBusy(sessionId) {
     if (!sessionId) return false;
-    return (await this.claudeAgents()).some((x) => x.sessionId === sessionId && x.status === "busy");
+    return (await this.claudeAgents()).some((x) => x.sessionId === sessionId && (x.status === "busy" || (x.kind === "background" && x.state === "working")));
+  }
+
+  /**
+   * Stops a background session and takes it off Claude's list; the conversation is kept. Without the
+   * `rm`, a later `claude --bg --resume` sees the stopped entry and starts a copy under a new id.
+   */
+  async claudeStop(id) {
+    const bin = this.claudePath();
+    if (!bin || !id) return;
+    for (const cmd of ["stop", "rm"]) {
+      try {
+        await run(bin, [cmd, id], { cwd: this.vaultPath, timeout: 15000 });
+      } catch {
+        // already stopped / removed or unknown
+      }
+    }
   }
 
   /**
@@ -1725,7 +1749,7 @@ export default class SidecarAgentPlugin extends Plugin {
     Object.assign(s.st, change);
     if (s.st.agent === "agy" && change.model !== undefined) s.st.useDefaultModel = !change.model;
     s.term?.write(`\r\n\x1b[2m↻ ${t("term.switching", { label })}\x1b[0m\r\n`);
-    s.kill();
+    s.kill({ stop: true });
     // A cancelled answer goes on with the new model instead of leaving the session waiting
     s.restart(busy ? t("prompt.continueAfterSwitch") : undefined);
     s.changed();

@@ -301,7 +301,7 @@ export class AgentPanelView extends ItemView {
     if (i < 0) return;
     s.reader?.dispose();
     s.reader = null;
-    s.dispose();
+    s.dispose({ stop: true });
     this.sessions.splice(i, 1);
     this.plugin.terminals.delete(s);
     if (this.active === s) {
@@ -582,7 +582,7 @@ export class AgentPanelView extends ItemView {
             .setIcon("rotate-ccw")
             .onClick(() => {
               if (!s.running) return s.restart();
-              s.kill();
+              s.kill({ stop: true });
               window.setTimeout(() => s.restart(), 800);
             }),
         );
