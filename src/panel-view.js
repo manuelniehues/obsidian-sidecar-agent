@@ -6,6 +6,7 @@ import { SessionReader } from "./reader";
 import { AGENTS, PLUGIN_NAME, dayBucket, hhmm, relTime } from "./util";
 import { t, locale } from "./i18n";
 import { usagePace } from "./schedule";
+import { availableTargets, insertCommand } from "./command-target";
 
 export const VIEW_PANEL = "sidecar-agent-panel";
 
@@ -385,6 +386,7 @@ export class AgentPanelView extends ItemView {
         this.renderCommands();
       };
       const list = el.createDiv({ cls: "sa-cmds-list" });
+      const target = availableTargets(this.app).find((x) => x.id === this.plugin.settings.commandTarget) || availableTargets(this.app)[0];
       for (const c of cmds) {
         const row = list.createDiv({ cls: "sa-cmd" });
         const code = row.createEl("code", { cls: "sa-cmd-text", text: c.replace(/\s*\\?\n\s*/g, " ⏎ ") });
@@ -393,9 +395,9 @@ export class AgentPanelView extends ItemView {
         setIcon(copy, "copy");
         copy.onclick = () => this.copyCommand(c, copy);
         code.onclick = () => this.copyCommand(c, copy);
-        const ins = row.createEl("button", { cls: "sa-cmd-btn clickable-icon", attr: { "aria-label": t("cmds.insert") } });
+        const ins = row.createEl("button", { cls: "sa-cmd-btn clickable-icon", attr: { "aria-label": t("cmds.insert", { target: target.label }) } });
         setIcon(ins, "corner-down-left");
-        ins.onclick = () => s.insertCommand(c);
+        ins.onclick = () => insertCommand(this.plugin, s, c, this.plugin.vaultPath);
       }
     }
     if (was !== show) s?.scheduleFit();

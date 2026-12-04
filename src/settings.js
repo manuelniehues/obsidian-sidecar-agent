@@ -1,6 +1,7 @@
 // Sidecar Agent – settings
 import { SECRET_ID } from "./dictation";
 import { PluginSettingTab, Setting } from "obsidian";
+import { availableTargets } from "./command-target";
 import { t, locale, setLanguage } from "./i18n";
 import { DEFAULT_FONT } from "./session";
 import { AGENTS } from "./util";
@@ -40,6 +41,7 @@ export const DEFAULT_SETTINGS = {
   noteContext: true,
   focusLock: false,
   commandBar: true, // shell commands of the last answer under the terminal
+  commandTarget: "os", // where the bar's insert button puts a command, see command-target.js
   fontSize: 14,
   lineHeight: 1.25,
   fontFamily: "",
@@ -168,6 +170,18 @@ export class SidecarSettingTab extends PluginSettingTab {
           p.trigger("commands-changed");
         }),
       );
+    new Setting(el)
+      .setName(t("set.commandTarget"))
+      .setDesc(t("set.commandTargetDesc"))
+      .addDropdown((d) => {
+        const opts = availableTargets(this.app);
+        for (const o of opts) d.addOption(o.id, o.label);
+        d.setValue(opts.some((o) => o.id === s.commandTarget) ? s.commandTarget : "os").onChange((v) => {
+          s.commandTarget = v;
+          save();
+          p.trigger("commands-changed");
+        });
+      });
 
     // ---------------------------------------------------------------- Claude Code
     new Setting(el).setName(AGENTS.claude.label).setHeading();

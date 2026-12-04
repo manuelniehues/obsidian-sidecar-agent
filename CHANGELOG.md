@@ -2,7 +2,8 @@
 
 ## 1.22.0
 
-- New command bar under the terminal. When an answer of Claude or Antigravity contains shell commands in code blocks, they appear in a small list, one row per block: the copy button (or a click on the command) puts it on the clipboard as it was written, without the line breaks and indentation that the terminal adds when you select text there. The insert button puts the command into the prompt line in "!" shell mode without running it, so you check it and press Enter yourself. Commands continued with a backslash are inserted as one line.
+- New command bar under the terminal. When an answer of Claude or Antigravity contains shell commands in code blocks, they appear in a small list, one row per block. The copy button (or a click on the command) puts a command on the clipboard as it was written, without the line breaks and indentation that the terminal adds when you select text there.
+- The insert button types the command into a terminal without running it: you check it and press Enter yourself. Choose where under "Insert commands into": the system terminal (default; on macOS a new Terminal tab in the vault folder), iTerm (macOS, if installed), a tab of the Terminal plugin in Obsidian, or the session's own prompt line in "!" shell mode. On macOS this needs zsh, the default shell. On Windows and Linux the terminal opens in the vault folder and the command is put on the clipboard.
 - Only blocks without a language or with a shell language (bash, sh, zsh, console …) count; in console blocks only the lines with a "$ " prompt. The bar hides while the agent works and comes back with the next answer; the × hides it until then. Switch it off under "Command bar".
 
 ## 1.21.0
