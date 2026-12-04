@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.22.0
+
+- New command bar under the terminal. When an answer of Claude or Antigravity contains shell commands in code blocks, they appear in a small list, one row per block: the copy button (or a click on the command) puts it on the clipboard as it was written, without the line breaks and indentation that the terminal adds when you select text there. The insert button puts the command into the prompt line in "!" shell mode without running it, so you check it and press Enter yourself. Commands continued with a backslash are inserted as one line.
+- Only blocks without a language or with a shell language (bash, sh, zsh, console …) count; in console blocks only the lines with a "$ " prompt. The bar hides while the agent works and comes back with the next answer; the × hides it until then. Switch it off under "Command bar".
+
 ## 1.21.0
 
 - New setting "Keep Claude sessions running in the background" (off by default). Claude sessions then run as Claude Code background sessions (`claude --bg`) and the tab shows them with `claude attach`. Reloading or updating the plugin, restarting Obsidian or quitting it no longer cuts off a running answer: the work goes on, and the tab reattaches when you show it again. State dots, notifications and the reading view work as before.

@@ -132,6 +132,59 @@ export function agyTail(text, mtime = 0) {
   return { ...(rec || { at: mtime, used_tokens: 0 }), final, background, text: final ? String(last.content || "") : "" };
 }
 
+// ------------------------------------------------------------------ command bar (code blocks of the last answer)
+
+const SHELL_LANGS = new Set(["", "bash", "sh", "zsh", "shell", "console", "terminal", "fish", "shellsession", "sh-session"]);
+const PROMPT = /^[$%] /;
+
+/**
+ * Shell commands in the fenced code blocks of an answer, in order and without duplicates. Only blocks without
+ * a language or with a shell language count. In console blocks (or blocks whose lines all start with a "$ "
+ * prompt) only the prompt lines are kept, without the prompt.
+ */
+export function extractCommands(text, max = 12) {
+  const out = [];
+  const lines = String(text || "").split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const open = lines[i].match(/^([ \t]*)(`{3,}|~{3,})[ \t]*([\w+-]*)/);
+    if (!open) continue;
+    const [, indent, fence, lang] = open;
+    const body = [];
+    let j = i + 1;
+    for (; j < lines.length; j++) {
+      const l = lines[j];
+      if (l.trim().startsWith(fence[0].repeat(fence.length)) && !l.trim().slice(fence.length).trim()) break;
+      body.push(l.startsWith(indent) ? l.slice(indent.length) : l.trimStart());
+    }
+    i = j;
+    if (!SHELL_LANGS.has(lang.toLowerCase())) continue;
+    let cmd = body;
+    const filled = body.filter((l) => l.trim());
+    const isConsole = /^(console|shellsession|sh-session|terminal)$/i.test(lang);
+    if (filled.length && (isConsole || filled.every((l) => PROMPT.test(l)))) {
+      cmd = body.filter((l) => PROMPT.test(l)).map((l) => l.replace(PROMPT, ""));
+    }
+    const c = cmd.join("\n").trim();
+    if (c && !out.includes(c)) out.push(c);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/** Text of the last assistant turn in (the tail of) a Claude session file. */
+export function lastAssistantText(text) {
+  const turns = [];
+  for (const l of String(text || "").split("\n")) if (l.trim()) ingestLine(turns, l);
+  for (let i = turns.length - 1; i >= 0; i--) {
+    if (turns[i].role !== "assistant") continue;
+    return turns[i].parts
+      .filter((p) => p.kind === "text")
+      .map((p) => p.text)
+      .join("\n\n");
+  }
+  return "";
+}
+
 // ------------------------------------------------------------------ reading view (Claude session file)
 
 /** Strip appended context blocks from user messages. */

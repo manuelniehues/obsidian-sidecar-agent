@@ -19,7 +19,7 @@ import { presetLabel, presetFromForm } from "./presets";
 import { ConfirmModal, EFFORTS, NewSessionModal, PresetsModal, TextModal, WhatsNewModal } from "./modals";
 import CHANGELOG from "../CHANGELOG.md";
 import { changelogSince, compareVersions } from "./changelog";
-import { parseResetText, toMs, findUsageLimit, agyTail, agyQuotaStop, AGY_QUOTA_SQL, TaskTracker, BackgroundTracker, SubagentTail, FileTracker, SkillTracker } from "./transcript";
+import { parseResetText, toMs, findUsageLimit, agyTail, agyQuotaStop, AGY_QUOTA_SQL, extractCommands, lastAssistantText, TaskTracker, BackgroundTracker, SubagentTail, FileTracker, SkillTracker } from "./transcript";
 import { SidecarSettingTab, DEFAULT_SETTINGS } from "./settings";
 import { AGENTS, AGY_DB, AGY_DIR, CACHE_DIR, SUPPORT_DIR, agyFirstInput, agyLastConversation, mention, resolveBin, run, uuid, newestFlashModel, vaultHash } from "./util";
 import { claudeFamilyVersions, claudeModelName, claudeVariants, sortAgyModels, sortClaudeModels } from "./models";
@@ -163,6 +163,7 @@ export default class SidecarAgentPlugin extends Plugin {
     this.watchContext();
     this.agyCtx = new Map(); // conversation id → {mtime, rec}
     this.taskTrack = new WeakMap(); // terminal → {file, offset, rest, tracker}
+    this.cmdCache = new WeakMap(); // terminal → {key, cmds} for the command bar
     this.registerInterval(window.setInterval(() => this.pollTasks(), 2000));
     this.registerInterval(window.setInterval(() => this.pollAgyContext(), 5000));
     this.setupFocusLock();
@@ -570,6 +571,43 @@ export default class SidecarAgentPlugin extends Plugin {
   }
 
   /**
+   * Shell commands from the code blocks of the session's last finished answer, for the command bar.
+   * Claude: last assistant turn in the tail of the session file. Antigravity: the final model response
+   * in its transcript (readAgyContext). Cached by file size and mtime.
+   */
+  lastCommands(s) {
+    if (!s?.st?.sessionId) return [];
+    if (s.st.agent === "agy") {
+      const rec = this.readAgyContext(s.st.sessionId);
+      return rec?.final ? extractCommands(rec.text) : [];
+    }
+    if (s.st.agent !== "claude") return [];
+    const file = path.join(this.store.paths.claudeDir, `${s.st.sessionId}.jsonl`);
+    let st;
+    try {
+      st = fs.statSync(file);
+    } catch {
+      return [];
+    }
+    const key = `${file}:${st.size}:${st.mtimeMs}`;
+    const hit = this.cmdCache.get(s);
+    if (hit?.key === key) return hit.cmds;
+    let cmds = [];
+    try {
+      const len = Math.min(st.size, 1024 * 1024);
+      const fd = fs.openSync(file, "r");
+      const buf = Buffer.alloc(len);
+      fs.readSync(fd, buf, 0, len, st.size - len);
+      fs.closeSync(fd);
+      cmds = extractCommands(lastAssistantText(buf.toString("utf8")));
+    } catch (e) {
+      console.warn("[sidecar-agent] commands", e);
+    }
+    this.cmdCache.set(s, { key, cmds });
+    return cmds;
+  }
+
+  /**
    * Task list of a Claude session (TaskCreate/TaskUpdate in its session file), read incrementally.
    * Returns {total, done, current, tasks} or null.
    */
@@ -867,6 +905,8 @@ export default class SidecarAgentPlugin extends Plugin {
       }
     }
     if (next === "done") this.archive.turnEnded(s);
+    // The command bar reads the finished answer; the session file trails the Stop hook a little
+    if (next === "done") window.setTimeout(() => this.trigger("commands-changed"), 1500);
     if (next === "done" && (prev === "busy" || prev === "waiting")) {
       const background = !this.isSeen(s);
       window.setTimeout(() => this.reportChanges(s, background), 1500); // the session file trails the Stop hook a little

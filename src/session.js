@@ -451,6 +451,23 @@ export class TerminalSession {
     return true;
   }
 
+  /**
+   * Put a shell command into the prompt line in "!" shell mode (Claude Code and agy both have it), without
+   * Enter: the user checks it and runs it. "!" has to be typed on its own to switch the mode.
+   */
+  insertCommand(cmd) {
+    if (!this.running || !this.term) return false;
+    // Lines joined with a trailing backslash are one command: insert it as one readable line
+    cmd = cmd.replace(/[ \t]*\\\n\s*/g, " ");
+    this.input("!");
+    window.setTimeout(() => {
+      if (cmd.includes("\n")) this.term?.paste(cmd);
+      else this.input(cmd);
+      this.term?.focus();
+    }, 150);
+    return true;
+  }
+
   insertMention(vaultPath) {
     this.sendText(mention(vaultPath) + " ");
   }

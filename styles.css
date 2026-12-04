@@ -1058,3 +1058,64 @@ body.sa-resizing.sa-resizing * {
   margin-right: 8px;
   color: var(--text-muted);
 }
+
+/* ---- command bar: shell commands of the last answer, under the terminal */
+.sidecar-agent-panel .sa-cmds {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  padding: 3px 8px 4px;
+  font-size: var(--font-ui-smaller);
+  border-top: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+}
+.sidecar-agent-panel .sa-cmds-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+}
+.sidecar-agent-panel .sa-cmds-title {
+  flex: 1;
+}
+.sidecar-agent-panel .sa-cmds-icon,
+.sidecar-agent-panel .sa-cmd-btn {
+  display: inline-flex;
+  align-items: center;
+}
+.sidecar-agent-panel .sa-cmds-icon svg,
+.sidecar-agent-panel .sa-cmd-btn svg {
+  width: 14px;
+  height: 14px;
+}
+.sidecar-agent-panel .sa-cmd-btn {
+  padding: 2px 4px;
+}
+.sidecar-agent-panel .sa-cmd-btn.is-done {
+  color: var(--color-green);
+}
+.sidecar-agent-panel .sa-cmds-list {
+  max-height: 9.5em;
+  overflow-y: auto;
+}
+.sidecar-agent-panel .sa-cmd {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 3px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background: var(--code-background);
+}
+.sidecar-agent-panel .sa-cmd-text {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 6px;
+  font-family: var(--font-monospace);
+  font-size: var(--code-size);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: none;
+  cursor: copy;
+}

@@ -39,6 +39,7 @@ export const DEFAULT_SETTINGS = {
   autoResumeMessage: "",
   noteContext: true,
   focusLock: false,
+  commandBar: true, // shell commands of the last answer under the terminal
   fontSize: 14,
   lineHeight: 1.25,
   fontFamily: "",
@@ -157,6 +158,16 @@ export class SidecarSettingTab extends PluginSettingTab {
       .setName(t("set.focusLock"))
       .setDesc(t("set.focusLockDesc"))
       .addToggle((tg) => tg.setValue(!!s.focusLock).onChange((v) => p.toggleFocusLock(v)));
+    new Setting(el)
+      .setName(t("set.commandBar"))
+      .setDesc(t("set.commandBarDesc"))
+      .addToggle((tg) =>
+        tg.setValue(s.commandBar !== false).onChange((v) => {
+          s.commandBar = v;
+          save();
+          p.trigger("commands-changed");
+        }),
+      );
 
     // ---------------------------------------------------------------- Claude Code
     new Setting(el).setName(AGENTS.claude.label).setHeading();

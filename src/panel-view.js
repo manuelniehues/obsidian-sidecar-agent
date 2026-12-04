@@ -128,6 +128,9 @@ export class AgentPanelView extends ItemView {
     this.emptyEl = this.termArea.createDiv({ cls: "sa-empty" });
     this.emptyEl.createDiv({ text: t("panel.empty") });
     this.emptyEl.createDiv({ cls: "sa-empty-hint", text: t("panel.emptyHint") });
+    // Shell commands from the last answer, with copy and insert buttons
+    this.cmdEl = root.createDiv({ cls: "sa-cmds" });
+    this.cmdEl.hide();
 
     // ---- bottom: info + actions (typing happens directly in the terminal's prompt line)
     this.bottomEl = root.createDiv({ cls: "sa-bottom" });
@@ -158,6 +161,7 @@ export class AgentPanelView extends ItemView {
     this.registerEvent(this.plugin.on("terminals-changed", () => this.renderAll()));
     this.registerEvent(this.plugin.on("context-changed", () => this.renderInfo()));
     this.registerEvent(this.plugin.on("progress-changed", () => this.renderProgress()));
+    this.registerEvent(this.plugin.on("commands-changed", () => this.renderCommands()));
     this.registerEvent(this.plugin.on("files-changed", () => this.renderInfo()));
     this.registerEvent(this.plugin.on("dictation-changed", (st) => this.renderMic(st)));
     this.registerInterval(window.setInterval(() => this.tickElapsed(), 1000));
@@ -348,7 +352,68 @@ export class AgentPanelView extends ItemView {
     this.renderList();
     this.renderTabs();
     this.renderProgress();
+    this.renderCommands();
     this.renderInfo();
+  }
+
+  /**
+   * Command bar under the terminal: the shell commands in the code blocks of the last finished answer, each
+   * with "copy" and "insert" (into the prompt line in "!" shell mode, not run). Hidden while the agent works.
+   */
+  renderCommands() {
+    const el = this.cmdEl;
+    if (!el) return;
+    const s = this.active;
+    const idle = s?.running && s.agentState !== "busy" && s.agentState !== "waiting";
+    const cmds = idle && this.plugin.settings.commandBar !== false ? this.plugin.lastCommands(s) : [];
+    const sig = cmds.join("\u0000");
+    const show = cmds.length > 0 && s.cmdsDismissed !== sig;
+    if (this.cmdSig === (show ? sig : "") && this.cmdFor === s) return;
+    this.cmdSig = show ? sig : "";
+    this.cmdFor = s;
+    const was = el.isShown();
+    el.empty();
+    el.toggle(show);
+    if (show) {
+      const head = el.createDiv({ cls: "sa-cmds-head" });
+      setIcon(head.createSpan({ cls: "sa-cmds-icon" }), "square-terminal");
+      head.createSpan({ cls: "sa-cmds-title", text: t(cmds.length === 1 ? "cmds.one" : "cmds.many", { n: cmds.length }) });
+      const x = head.createEl("button", { cls: "sa-cmd-btn clickable-icon", attr: { "aria-label": t("cmds.hide") } });
+      setIcon(x, "x");
+      x.onclick = () => {
+        s.cmdsDismissed = sig;
+        this.renderCommands();
+      };
+      const list = el.createDiv({ cls: "sa-cmds-list" });
+      for (const c of cmds) {
+        const row = list.createDiv({ cls: "sa-cmd" });
+        const code = row.createEl("code", { cls: "sa-cmd-text", text: c.replace(/\s*\\?\n\s*/g, " ⏎ ") });
+        code.setAttr("aria-label", c);
+        const copy = row.createEl("button", { cls: "sa-cmd-btn clickable-icon", attr: { "aria-label": t("cmds.copy") } });
+        setIcon(copy, "copy");
+        copy.onclick = () => this.copyCommand(c, copy);
+        code.onclick = () => this.copyCommand(c, copy);
+        const ins = row.createEl("button", { cls: "sa-cmd-btn clickable-icon", attr: { "aria-label": t("cmds.insert") } });
+        setIcon(ins, "corner-down-left");
+        ins.onclick = () => s.insertCommand(c);
+      }
+    }
+    if (was !== show) s?.scheduleFit();
+  }
+
+  /** Copy a command; the button shows a check mark for a moment. */
+  copyCommand(cmd, btn) {
+    navigator.clipboard.writeText(cmd).then(
+      () => {
+        setIcon(btn, "check");
+        btn.addClass("is-done");
+        window.setTimeout(() => {
+          setIcon(btn, "copy");
+          btn.removeClass("is-done");
+        }, 1200);
+      },
+      (e) => this.setStatus(`⚠️ ${e.message}`),
+    );
   }
 
   /**
