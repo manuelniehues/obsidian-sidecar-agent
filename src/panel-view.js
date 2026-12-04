@@ -295,6 +295,7 @@ export class AgentPanelView extends ItemView {
       s.reader?.hide();
       s.show();
     }
+    this.renderCommands();
     if (!quiet) {
       this.renderTabs();
       this.plugin.saveLayoutSoon();
@@ -359,13 +360,15 @@ export class AgentPanelView extends ItemView {
 
   /**
    * Command bar under the terminal: the shell commands in the code blocks of the last finished answer, each
-   * with "copy" and "insert" (into the prompt line in "!" shell mode, not run). Hidden while the agent works.
+   * with "copy" and "insert" (see command-target.js, never run). Hidden while the agent works and in the
+   * reading view.
    */
   renderCommands() {
     const el = this.cmdEl;
     if (!el) return;
     const s = this.active;
-    const idle = s?.running && s.agentState !== "busy" && s.agentState !== "waiting";
+    // The reading view has Obsidian's own copy buttons on code blocks
+    const idle = s?.running && s.agentState !== "busy" && s.agentState !== "waiting" && s.viewMode !== "reader";
     const cmds = idle && this.plugin.settings.commandBar !== false ? this.plugin.lastCommands(s) : [];
     const sig = cmds.join("\u0000");
     const show = cmds.length > 0 && s.cmdsDismissed !== sig;
