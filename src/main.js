@@ -27,6 +27,7 @@ import { t, setLanguage } from "./i18n";
 import { Dictation } from "./dictation";
 import { InboxButton } from "./inbox";
 import { PresetButtons } from "./task-button";
+import { RemoteControlServer } from "./rc-server";
 
 const THEME_NAME = "sidecar-agent";
 
@@ -50,12 +51,23 @@ export default class SidecarAgentPlugin extends Plugin {
     this.dictation = new Dictation(this);
     this.inbox = new InboxButton(this);
     this.presetButtons = new PresetButtons(this);
+    this.rcServer = new RemoteControlServer(this);
 
     this.registerView(VIEW_PANEL, (leaf) => new AgentPanelView(leaf, this));
     this.addSettingTab(new SidecarSettingTab(this.app, this));
     this.addRibbonIcon("messages-square", t("ribbon.open"), () => this.activatePanel(true));
 
     this.addCommand({ id: "open-panel", name: t("cmd.openPanel"), callback: () => this.activatePanel(true) });
+    this.addCommand({
+      id: "copy-remote-control-link",
+      name: t("cmd.copyRcLink"),
+      callback: async () => {
+        const url = this.rcServer?.url;
+        if (!url) return new Notice(t("notice.rcNoLink"));
+        await navigator.clipboard.writeText(url);
+        new Notice(t("notice.rcLinkCopied"));
+      },
+    });
     this.addCommand({ id: "search", name: t("cmd.search"), callback: async () => (await this.activatePanel(true))?.focusSearch() });
     this.addCommand({ id: "focus-terminal", name: t("cmd.focusTerminal"), callback: async () => (await this.activatePanel(true))?.focusInput() });
     this.addCommand({ id: "new-claude", name: t("cmd.newClaude"), callback: () => this.startNew({ agent: "claude" }) });
@@ -171,6 +183,7 @@ export default class SidecarAgentPlugin extends Plugin {
     this.cleanupStaleFiles();
     this.registerEvent(this.app.workspace.on("css-change", () => this.writeClaudeTheme()));
     this.app.workspace.onLayoutReady(() => this.setupNoteContext());
+    this.app.workspace.onLayoutReady(() => this.rcServer.sync());
 
     this.app.workspace.onLayoutReady(() => window.setTimeout(() => this.showWhatsNew(false), 2500));
     this.app.workspace.onLayoutReady(() => {
@@ -229,6 +242,7 @@ export default class SidecarAgentPlugin extends Plugin {
   }
 
   onunload() {
+    this.rcServer?.stop();
     this.archive?.stop();
     this.dictation?.cancel();
     for (const v of this.terminals || []) {
@@ -1404,6 +1418,21 @@ export default class SidecarAgentPlugin extends Plugin {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Opens a URL clicked in the terminal, without asking: web and mail links in the browser or mail app,
+   * file:// links like a vault path (note in Obsidian, other files in Finder). Other schemes are ignored.
+   */
+  openUri(uri, ev) {
+    let u;
+    try {
+      u = new URL(uri);
+    } catch {
+      return;
+    }
+    if (u.protocol === "file:") return this.openTermLink({ abs: decodeURIComponent(u.pathname) }, ev);
+    if (["http:", "https:", "mailto:", "obsidian:"].includes(u.protocol)) shell.openExternal(u.href);
   }
 
   /**

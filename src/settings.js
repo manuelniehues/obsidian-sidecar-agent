@@ -28,6 +28,7 @@ export const DEFAULT_SETTINGS = {
   claudeModels: "opus, sonnet, haiku",
   claudePermissionMode: "", // empty = from ~/.claude/settings.json
   claudeRemoteControl: "settings", // settings | on
+  claudeRemoteServer: false, // keep `claude remote-control` running in the vault (new sessions from phone/web)
   claudeTheme: "ansi", // ansi = muted plugin palette + Obsidian accent (custom:sidecar-agent), "" = Claude's own colors
   agySkipPermissions: false,
   agyRemoteControl: false,
@@ -223,6 +224,16 @@ export class SidecarSettingTab extends PluginSettingTab {
             s.claudeRemoteControl = v;
             save();
           }),
+      );
+    new Setting(el)
+      .setName(t("set.rcServer"))
+      .setDesc(t("set.rcServerDesc"))
+      .addToggle((tg) =>
+        tg.setValue(!!s.claudeRemoteServer).onChange((v) => {
+          s.claudeRemoteServer = v;
+          save();
+          this.plugin.rcServer?.sync();
+        }),
       );
     new Setting(el)
       .setName(t("set.colors"))

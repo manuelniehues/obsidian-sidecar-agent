@@ -244,10 +244,13 @@ export class TerminalSession {
       macOptionIsMeta: false, // keep Option as a character key (e.g. Option+L = @ on German layouts)
       macOptionClickForcesSelection: true,
       theme: themeFromObsidian(),
+      // Hyperlinks the agent writes itself (OSC 8, e.g. Claude Code's links): open directly. xterm's default
+      // asks with confirm() and then opens an empty window, which Obsidian blocks, so nothing opened.
+      linkHandler: { activate: (ev, uri) => this.plugin.openUri(uri, ev), allowNonHttpProtocols: true },
     });
     this.fit = new FitAddon();
     this.term.loadAddon(this.fit);
-    this.term.loadAddon(new WebLinksAddon((ev, uri) => window.open(uri)));
+    this.term.loadAddon(new WebLinksAddon((ev, uri) => this.plugin.openUri(uri, ev)));
     this.linkCache = new Map();
     this.term.registerLinkProvider({ provideLinks: (y, cb) => cb(this.vaultLinks(y)) });
     this.term.loadAddon(new Unicode11Addon());
