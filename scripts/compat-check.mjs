@@ -98,8 +98,14 @@ if (bin) {
   }
   const real = fs.realpathSync(bin);
   const data = fs.readFileSync(real).toString("latin1");
+  const unquoted = [];
   for (const ev of ["UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "Stop", "StopFailure", "Notification", "SessionStart"])
-    if (!data.includes(`"${ev}"`)) fail.push(`Claude Code ${version}: hook event ${ev} not found`);
+    // Newer builds keep string literals packed without quotes (e.g. "SubagentStopStopFailure"): then only warn
+    if (!data.includes(`"${ev}"`)) {
+      if (data.includes(ev)) unquoted.push(ev);
+      else fail.push(`Claude Code ${version}: hook event ${ev} not found`);
+    }
+  if (unquoted.length) warn.push(`Claude Code ${version}: hook events only found without quotes (${unquoted.join(", ")}), weaker check`);
   for (const k of ["permission_prompt", "idle_prompt", "last_assistant_message", "context_window_size", "used_percentage"])
     if (!data.includes(k)) fail.push(`Claude Code ${version}: "${k}" not found (hook or status line input changed?)`);
   if (!data.includes("Now using usage credits")) warn.push(`Claude Code ${version}: usage credits message changed, the warning may not appear`);

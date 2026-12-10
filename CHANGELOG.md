@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.23.0
 
+- New setting "Remote Control server" (off by default). While Obsidian is open, the plugin keeps `claude remote-control` running in the vault, so a new session started in the Claude app or on claude.ai/code gets an answer from this computer. It stops with Obsidian, together with the sessions it started. If it keeps stopping, it is not restarted and the developer console says why. The command "Copy Remote Control link" copies the link to this computer's Remote Control environment, so a phone opens the right one.
+- Links in the terminal open directly: web and mail links in the browser or mail app, file links like a vault path (a note opens in Obsidian, other files show in Finder). Before, links that Claude Code writes itself asked first and then opened an empty window.
 - New scan button left of the inbox button (setting "Show the scan button", off by default). One click scans the page on the flatbed without asking (command "Scan command", default `~/bin/escl-scan`, called with the PDF path), copies the PDF as "Scan YYYY-MM-DD HH-MM-SS.pdf" into the first inbox folder outside the vault (or "Scan folder"), then starts the inbox run with the chosen agent and its default model. The message is the inbox message plus a line naming the new scan. Scanner offline (exit 2) or busy (exit 3) shows a notice and starts nothing. Command "Scan a page into the inbox and process it".
 
 ## 1.22.0
