@@ -26,6 +26,7 @@ import { claudeFamilyVersions, claudeModelName, claudeVariants, sortAgyModels, s
 import { t, setLanguage } from "./i18n";
 import { Dictation } from "./dictation";
 import { InboxButton } from "./inbox";
+import { ScanButton } from "./scan";
 import { PresetButtons } from "./task-button";
 import { RemoteControlServer } from "./rc-server";
 
@@ -49,6 +50,7 @@ export default class SidecarAgentPlugin extends Plugin {
     this.archive = new ChatArchive(this);
     this.store = new SessionStore(this);
     this.dictation = new Dictation(this);
+    this.scanner = new ScanButton(this);
     this.inbox = new InboxButton(this);
     this.presetButtons = new PresetButtons(this);
     this.rcServer = new RemoteControlServer(this);
@@ -123,6 +125,7 @@ export default class SidecarAgentPlugin extends Plugin {
       },
     });
     this.addCommand({ id: "process-inbox", name: t("cmd.processInbox"), callback: () => this.inbox.run() });
+    this.addCommand({ id: "scan-to-inbox", name: t("cmd.scanToInbox"), callback: () => (this.scanner.button ? this.scanner.button.click() : this.scanner.refresh()) });
     this.addCommand({ id: "dictate", name: t("cmd.dictate"), callback: () => this.dictation.toggle() });
     this.addCommand({ id: "toggle-focus-lock", name: t("cmd.focusLock"), callback: () => this.toggleFocusLock() });
     this.addCommand({ id: "reload-when-idle", name: t("cmd.reloadIdle"), callback: () => this.reloadWhenIdle() });
@@ -191,6 +194,7 @@ export default class SidecarAgentPlugin extends Plugin {
       this.tickLimits();
       window.setTimeout(() => this.tickLimits(), 5000);
       this.archive.start();
+      this.scanner.refresh(); // before the inbox: in the status bar the scan button sits left of it
       this.inbox.start();
       this.presetButtons.refresh();
       this.watchVaultEdits();
@@ -1625,11 +1629,12 @@ export default class SidecarAgentPlugin extends Plugin {
   /** Task buttons shown in the panel's info row (not those placed in the status bar). */
   panelTaskButtons() {
     if (this.settings.taskButtonsPlace === "statusbar") return [];
-    return [this.inbox?.button, ...(this.presetButtons?.buttons.values() || [])].filter(Boolean);
+    return [this.scanner?.button, this.inbox?.button, ...(this.presetButtons?.buttons.values() || [])].filter(Boolean);
   }
 
   /** Moves all task buttons after the "Place of the task buttons" setting changed. */
   placeTaskButtons() {
+    this.scanner?.button?.place();
     this.inbox?.button?.place();
     for (const b of this.presetButtons?.buttons.values() || []) b.place();
   }

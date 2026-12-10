@@ -79,6 +79,10 @@ export const DEFAULT_SETTINGS = {
   inboxAutoHost: "", // the device the auto start was switched on on (settings may sync to other devices)
   inboxAutoMinutes: 30,
   inboxAutoHours: "", // "08:00-20:00", empty = any time
+  scanEnabled: false, // scan button left of the inbox button: scan the flatbed, then process the inbox
+  scanCommand: "~/bin/escl-scan", // called with the output PDF path; exit 2 = scanner offline, 3 = busy
+  scanFolder: "", // where the scan goes; empty = first inbox folder outside the vault, else the vault inbox
+  scanAgent: "agy", // always with the agent's default model
   presets: [], // standard tasks: {name, agent, model, effort, initialPrompt, withNote}
   agyIds: [], // Antigravity conversations started in this vault (agy often stores no working folder)
 };
@@ -523,6 +527,7 @@ export class SidecarSettingTab extends PluginSettingTab {
         tg.setValue(!!s.inboxEnabled).onChange(async (v) => {
           s.inboxEnabled = v;
           await save();
+          p.scanner.refresh();
           p.inbox.refresh();
         }),
       );
@@ -682,6 +687,61 @@ export class SidecarSettingTab extends PluginSettingTab {
         p.inbox.update();
       }),
     );
+    new Setting(el)
+      .setName(t("set.scan"))
+      .setDesc(t("set.scanDesc"))
+      .addToggle((tg) =>
+        tg.setValue(!!s.scanEnabled).onChange(async (v) => {
+          s.scanEnabled = v;
+          await save();
+          // Rebuild both so the scan button keeps its place left of the inbox button in the status bar
+          p.inbox.button?.destroy();
+          p.inbox.button = null;
+          p.scanner.refresh();
+          p.inbox.refresh();
+          this.display();
+        }),
+      );
+    if (s.scanEnabled) {
+      new Setting(el)
+        .setName(t("set.scanCommand"))
+        .setDesc(t("set.scanCommandDesc"))
+        .addText((tx) =>
+          tx
+            .setPlaceholder("~/bin/escl-scan")
+            .setValue(s.scanCommand || "")
+            .onChange(async (v) => {
+              s.scanCommand = v.trim();
+              await save();
+            }),
+        );
+      new Setting(el)
+        .setName(t("set.scanFolder"))
+        .setDesc(t("set.scanFolderDesc"))
+        .addText((tx) =>
+          tx
+            .setPlaceholder("~/scans")
+            .setValue(s.scanFolder || "")
+            .onChange(async (v) => {
+              s.scanFolder = v.trim();
+              await save();
+            }),
+        );
+      new Setting(el)
+        .setName(t("set.scanAgent"))
+        .setDesc(t("set.scanAgentDesc"))
+        .addDropdown((d) =>
+          d
+            .addOption("claude", AGENTS.claude.label)
+            .addOption("agy", AGENTS.agy.label)
+            .setValue(s.scanAgent || "agy")
+            .onChange(async (v) => {
+              s.scanAgent = v;
+              await save();
+              p.scanner.button?.render();
+            }),
+        );
+    }
 
     // ---------------------------------------------------------------- terminal
     new Setting(el).setName(t("set.terminalHeading")).setHeading();

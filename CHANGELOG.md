@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- New scan button left of the inbox button (setting "Show the scan button", off by default). One click scans the page on the flatbed without asking (command "Scan command", default `~/bin/escl-scan`, called with the PDF path), copies the PDF as "Scan YYYY-MM-DD HH-MM-SS.pdf" into the first inbox folder outside the vault (or "Scan folder"), then starts the inbox run with the chosen agent and its default model. The message is the inbox message plus a line naming the new scan. Scanner offline (exit 2) or busy (exit 3) shows a notice and starts nothing. Command "Scan a page into the inbox and process it".
+
 ## 1.22.0
 
 - New command bar under the terminal. When an answer of Claude or Antigravity contains shell commands in code blocks, they appear in a small list, one row per block. The copy button (or a click on the command) puts a command on the clipboard as it was written, without the line breaks and indentation that the terminal adds when you select text there.
