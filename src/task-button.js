@@ -14,12 +14,14 @@ const PHASE_ICONS = { running: "loader-circle", waiting: "message-circle-questio
 export class TaskButton {
   /**
    * opts: { icon, cls, label() → tooltip title, details() → extra tooltip lines, start({ background }) → session,
-   *   check(session) → "done" | "warning" (when the turn is over), onPhase(phase) }
+   *   check(session) → ({ phase, note } | Promise<{ phase, note }>) (when the turn is over), onPhase(phase) }
    */
   constructor(plugin, opts) {
     this.plugin = plugin;
     this.o = opts;
     this.session = null;
+    this.checking = false;
+    this.checkId = 0;
     this.startedAt = 0;
     this.phase = "idle"; // idle | running | waiting | done | warning
     this.note = ""; // why the last run needs a look
@@ -52,6 +54,9 @@ export class TaskButton {
   }
 
   destroy() {
+    this.session = null;
+    this.checking = false;
+    this.checkId++;
     window.clearTimeout(this.doneTimer);
     this.plugin.bus.offref(this.off);
     this.el.remove();
@@ -86,6 +91,8 @@ export class TaskButton {
     const s = await this.o.start({ background });
     if (!s) return null;
     this.session = s;
+    this.checking = false;
+    this.checkId++;
     this.note = "";
     this.setPhase("running");
     return s;
@@ -97,19 +104,41 @@ export class TaskButton {
     const p = sessionPhase(s, this.startedAt, this.plugin.terminals.has(s));
     if (p === "idle") {
       this.session = null;
+      this.checking = false;
+      this.checkId++;
       if (this.busy) this.setPhase("idle");
       return;
     }
-    if (p === "running" || p === "waiting") return this.setPhase(p);
+    if (p === "running" || p === "waiting") {
+      this.checking = false;
+      this.checkId++;
+      return this.setPhase(p);
+    }
     // The turn is over: keep the result until the session is opened
-    if (!this.busy) return;
+    if (!this.busy || this.checking) return;
     if (p === "failed") {
       this.note = t("task.endedEarly");
       return this.setPhase("warning");
     }
-    const r = this.o.check?.(s) || { phase: "done" };
-    this.note = r.note || "";
-    this.setPhase(r.phase);
+    const id = ++this.checkId;
+    const res = this.o.check?.(s);
+    if (typeof res?.then === "function") {
+      this.checking = true;
+      res.then(
+        (r) => this.finishCheck(s, id, r),
+        () => this.finishCheck(s, id, { phase: "done" }),
+      );
+      return;
+    }
+    this.finishCheck(s, id, res);
+  }
+
+  finishCheck(s, id, r) {
+    if (this.session !== s || this.checkId !== id || !this.busy) return;
+    this.checking = false;
+    const out = r || { phase: "done" };
+    this.note = out.note || "";
+    this.setPhase(out.phase);
   }
 
   setPhase(p) {

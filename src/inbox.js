@@ -33,6 +33,8 @@ export class InboxButton {
     this.changedAt = 0;
     this.lastAuto = 0;
     this.timer = 0;
+    this.scanId = 0;
+    this.appliedScanId = 0;
   }
 
   get s() {
@@ -89,8 +91,11 @@ export class InboxButton {
 
   /** Reads the folders outside the vault and updates the file list. */
   async scan() {
+    const id = ++this.scanId;
     const extra = [];
     for (const dir of parseFolders(this.s.inboxExtraFolders)) await diskFiles(dir, 0, extra);
+    if (id < this.appliedScanId) return;
+    this.appliedScanId = id;
     this.extraFiles = extra;
     this.update();
   }
@@ -116,9 +121,9 @@ export class InboxButton {
     return out;
   }
 
-  /** After a run: files still in the inbox are worth a look. */
-  check() {
-    this.update();
+  /** After a run: re-read folders outside the vault too, then warn if files are still left. */
+  async check() {
+    await this.scan();
     const n = this.files.length;
     return n ? { phase: "warning", note: t("inbox.left", { n }) } : { phase: "done" };
   }
