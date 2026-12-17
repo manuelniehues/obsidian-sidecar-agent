@@ -14,6 +14,7 @@ import { AGENTS, CACHE_DIR, agyLastConversation, buildEnv, mention, run, uuid } 
 import { webglBroken } from "./render";
 import { t } from "./i18n";
 import { backgroundState, creditsShown, findBackgroundSession, osc52Text, parseBackgrounded } from "./transcript";
+import { jumpToPrompt } from "./prompt-nav";
 import { crossLineLinks, findPathCandidates, findWikilinks } from "./schedule";
 
 // Processes that are shutting down. Kept on window so it survives a plugin reload.
@@ -268,13 +269,16 @@ export class TerminalSession {
     this.term.attachCustomKeyEventHandler((ev) => this.handleKey(ev));
     this.term.onData((d) => this.input(d));
     this.term.onBinary((d) => this.input(Buffer.from(d, "binary")));
-    this.topBtn = this.el.createEl("button", { cls: "sa-jump-top", text: t("term.jumpTop") });
-    this.topBtn.hide();
-    this.topBtn.addEventListener("mousedown", (ev) => ev.preventDefault()); // keep the terminal focus
-    this.topBtn.addEventListener("click", () => {
+    this.jumpBox = this.el.createDiv({ cls: "sa-jump" });
+    this.jumpBox.hide();
+    this.jumpBox.addEventListener("mousedown", (ev) => ev.preventDefault()); // keep the terminal focus
+    const promptBtn = { text: t("term.jumpPrompt"), attr: { "aria-label": t("term.jumpPromptTip") } };
+    this.jumpBox.createEl("button", { text: t("term.jumpTop") }).addEventListener("click", () => {
+      this.promptView = null;
       this.input("\x1b[1;5H"); // Ctrl+Home = "scroll:top" in Claude Code's fullscreen view
       this.term?.focus();
     });
+    this.jumpBox.createEl("button", promptBtn).addEventListener("click", () => this.jumpToPrompt());
     this.term.onRender(() => this.checkScreenSoon());
     // Claude Code copies its own mouse selection (fullscreen view) with OSC 52: put it on the clipboard
     this.term.parser.registerOscHandler(52, (data) => {
@@ -369,18 +373,18 @@ export class TerminalSession {
   }
 
   /**
-   * After drawing: show "Jump to top" while Claude Code shows its own "Jump to bottom" hint (scrolled up),
+   * After drawing: show the jump buttons while Claude Code shows its own "Jump to bottom" hint (scrolled up),
    * and notice when Claude's footer says it now runs on usage credits.
    */
   checkScreenSoon() {
     if (this.jumpTimer) return;
     this.jumpTimer = window.setTimeout(() => {
       this.jumpTimer = 0;
-      if (!this.term || !this.topBtn) return;
+      if (!this.term || !this.jumpBox) return;
       const buf = this.term.buffer.active;
       let found = false;
       for (let y = buf.viewportY + this.term.rows - 1; y >= buf.viewportY && !found; y--) found = hasJumpHint(buf.getLine(y));
-      this.topBtn.toggle(found);
+      this.jumpBox.toggle(found || !!this.jumping);
       if (this.st.agent === "claude" && Date.now() - this.credits > 6 * 3600000) {
         const rows = [];
         for (let y = buf.viewportY; y < buf.viewportY + this.term.rows; y++) rows.push(buf.getLine(y)?.translateToString(true) || "");
@@ -390,6 +394,39 @@ export class TerminalSession {
         }
       }
     }, 150);
+  }
+
+  /** Go to the last prompt; while still there, each further call goes one prompt back. */
+  async jumpToPrompt() {
+    this.term?.focus();
+    if (this.jumping) return;
+    const term = this.term;
+    const io = {
+      alive: () => !!term && this.term === term && !this.exited,
+      send: (data) => this.input(data),
+      sleep: (ms) => new Promise((resolve) => window.setTimeout(resolve, ms)),
+      rows: () => {
+        const buf = term.buffer.active;
+        const out = [];
+        for (let y = buf.viewportY; y < buf.viewportY + term.rows; y++) {
+          const line = buf.getLine(y);
+          const cell = line?.getCell(0);
+          // Claude Code draws a prompt of the conversation as "❯ text" on a background
+          out.push({ text: line?.translateToString(true) || "", prompt: cell?.getChars() === "❯" && !cell.isBgDefault() });
+        }
+        return out;
+      },
+    };
+    if (!io.alive()) return;
+    this.jumping = true;
+    try {
+      this.promptView = await jumpToPrompt(io, this.promptView);
+    } catch (e) {
+      if (io.alive()) console.warn("[sidecar-agent] jump to prompt failed", e);
+    } finally {
+      this.jumping = false;
+      if (io.alive()) this.checkScreenSoon();
+    }
   }
 
   applyOptions() {

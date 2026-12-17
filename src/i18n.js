@@ -85,6 +85,8 @@ const EN = {
   "term.openElsewhereHint": "Two processes on the same conversation overwrite each other's history. Exit it there, then press Enter here.",
   "term.startFailed": "Failed to start: {msg}",
   "term.jumpTop": "↑ Jump to top",
+  "term.jumpPrompt": "❯ Last prompt",
+  "term.jumpPromptTip": "Go to your last prompt. Click again to go one prompt further back",
   "term.ended": "Session ended · Enter: resume",
   "term.endedCode": "Session ended (code {code}) · Enter: resume",
 
@@ -566,6 +568,8 @@ const DE = {
   "term.openElsewhereHint": "Zwei Prozesse auf derselben Unterhaltung schreiben sich gegenseitig in den Verlauf. Dort beenden, dann hier Enter drücken.",
   "term.startFailed": "Start fehlgeschlagen: {msg}",
   "term.jumpTop": "↑ Zum Anfang",
+  "term.jumpPrompt": "❯ Letzte Eingabe",
+  "term.jumpPromptTip": "Zu deiner letzten Eingabe. Jeder weitere Klick geht eine Eingabe zurück",
   "term.ended": "Sitzung beendet · Enter: fortsetzen",
   "term.endedCode": "Sitzung beendet (Code {code}) · Enter: fortsetzen",
 
