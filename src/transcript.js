@@ -595,11 +595,19 @@ export class FileTracker {
   constructor() {
     this.read = new Map(); // absolute path -> {how, at}
     this.edited = new Map(); // absolute path -> at
+    this.patches = []; // [{abs, at, hunks}] of the last edits, for "Show changes" outside Git
   }
 
   /** Returns true when one of the lists changed. */
   feed(line) {
-    if (!line.includes("file_path") && !line.includes("notebook_path") && !line.includes('"attachment"') && !line.includes("isCompactSummary")) return false;
+    if (
+      !line.includes("file_path") &&
+      !line.includes("notebook_path") &&
+      !line.includes('"attachment"') &&
+      !line.includes("isCompactSummary") &&
+      !line.includes('"structuredPatch"')
+    )
+      return false;
     let d;
     try {
       d = JSON.parse(line);
@@ -608,6 +616,24 @@ export class FileTracker {
     }
     if (d.isSidechain) return false;
     const at = toMs(d.timestamp) || 0;
+    const r = d.type === "user" ? d.toolUseResult : null;
+    if (r && typeof r.filePath === "string" && Array.isArray(r.structuredPatch)) {
+      // A new file has no patch, only its content
+      const hunks =
+        r.type === "create" && typeof r.content === "string"
+          ? [
+              {
+                lines: r.content
+                  .replace(/\n$/, "")
+                  .split("\n")
+                  .map((l) => "+" + l),
+              },
+            ]
+          : r.structuredPatch;
+      this.patches.push({ abs: r.filePath, at, hunks });
+      if (this.patches.length > 200) this.patches.shift();
+      return false;
+    }
     if (d.type === "user" && d.isCompactSummary) {
       this.read.clear();
       return true;
@@ -646,6 +672,11 @@ export class FileTracker {
   /** Files in the context, newest first: [{abs, how, at}]. */
   contextFiles() {
     return [...this.read].map(([abs, v]) => ({ abs, ...v })).sort((a, b) => b.at - a.at);
+  }
+
+  /** Hunks of Claude's edits to one file at or after `since` (ms), oldest first. */
+  hunksSince(abs, since) {
+    return this.patches.filter((p) => p.abs === abs && p.at >= since).flatMap((p) => p.hunks);
   }
 
   /** Files Claude edited at or after `since` (ms): [{abs, at}], newest first. */

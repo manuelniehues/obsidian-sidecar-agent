@@ -16,10 +16,24 @@ import STATE_HOOK_PY from "./py/state_hook.py";
 import { AgentPanelView, VIEW_PANEL } from "./panel-view";
 import { isDarkTheme, obsidianAccent } from "./session";
 import { presetLabel, presetFromForm } from "./presets";
-import { ConfirmModal, EFFORTS, NewSessionModal, PresetsModal, TextModal, WhatsNewModal } from "./modals";
+import { ChangesModal, ConfirmModal, EFFORTS, NewSessionModal, PresetsModal, TextModal, WhatsNewModal } from "./modals";
 import CHANGELOG from "../CHANGELOG.md";
 import { changelogSince, compareVersions } from "./changelog";
-import { parseResetText, toMs, findUsageLimit, agyTail, agyQuotaStop, AGY_QUOTA_SQL, extractCommands, lastAssistantText, TaskTracker, BackgroundTracker, SubagentTail, FileTracker, SkillTracker } from "./transcript";
+import {
+  parseResetText,
+  toMs,
+  findUsageLimit,
+  agyTail,
+  agyQuotaStop,
+  AGY_QUOTA_SQL,
+  extractCommands,
+  lastAssistantText,
+  TaskTracker,
+  BackgroundTracker,
+  SubagentTail,
+  FileTracker,
+  SkillTracker,
+} from "./transcript";
 import { SidecarSettingTab, DEFAULT_SETTINGS } from "./settings";
 import { AGENTS, AGY_DB, AGY_DIR, CACHE_DIR, SUPPORT_DIR, agyFirstInput, agyLastConversation, mention, resolveBin, run, uuid, newestFlashModel, vaultHash } from "./util";
 import { claudeFamilyVersions, claudeModelName, claudeVariants, sortAgyModels, sortClaudeModels } from "./models";
@@ -29,6 +43,7 @@ import { InboxButton } from "./inbox";
 import { ScanButton } from "./scan";
 import { PresetButtons } from "./task-button";
 import { RemoteControlServer } from "./rc-server";
+import { fileChange, takeSnapshot } from "./changes";
 
 const THEME_NAME = "sidecar-agent";
 
@@ -101,6 +116,16 @@ export default class SidecarAgentPlugin extends Plugin {
         const sel = editor.getSelection();
         if (!sel) return false;
         if (!checking) this.sendSelection(sel, ctx.file?.path);
+        return true;
+      },
+    });
+    this.addCommand({
+      id: "show-changes",
+      name: t("cmd.showChanges"),
+      checkCallback: (checking) => {
+        const s = this.panel?.active;
+        if (!s || !this.turnChanges(s).length) return false;
+        if (!checking) this.showChanges(s);
         return true;
       },
     });
@@ -1352,6 +1377,25 @@ export default class SidecarAgentPlugin extends Plugin {
       }
     }
     return [...out.values()].sort((a, b) => b.sure - a.sure || (a.rel || a.abs).localeCompare(b.rel || b.abs));
+  }
+
+  /** Git state of the vault at the start of a turn; sessions that start together share one. */
+  snapshotVault() {
+    if (!this.lastSnapshot || Date.now() - this.lastSnapshot.at > 1000) this.lastSnapshot = { at: Date.now(), state: takeSnapshot(this.vaultPath) };
+    return this.lastSnapshot.state;
+  }
+
+  /** Changed files of the turn with their differences: turnChanges() entries plus {diff}. */
+  async turnDiffs(s) {
+    if (s.st.agent === "claude") this.taskProgress(s, true);
+    const snap = await s.snapshot;
+    const files = s.st.agent === "claude" ? this.taskTrack.get(s)?.files : null;
+    const since = s.turnStartedAt - 2000;
+    return Promise.all(this.turnChanges(s).map(async (x) => ({ ...x, diff: await fileChange(x, snap, files?.hunksSince(x.abs, since)) })));
+  }
+
+  showChanges(s) {
+    new ChangesModal(this, s).open();
   }
 
   /** End of a turn: refresh the lists; in the background, a notice lists the changed files (click opens one). */

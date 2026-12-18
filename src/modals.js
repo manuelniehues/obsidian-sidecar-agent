@@ -1,5 +1,6 @@
 // Sidecar Agent – dialogs (new session, rename, confirm)
 import { Component, MarkdownRenderer, Modal, Notice, Setting, setIcon } from "obsidian";
+import path from "path";
 import { AGENTS } from "./util";
 import { presetLabel, presetFromForm } from "./presets";
 import { claudeVariants, splitVariant } from "./models";
@@ -362,6 +363,92 @@ export class ConfirmModal extends Modal {
   }
   onClose() {
     this.resolve(!!this.answer);
+    this.contentEl.empty();
+  }
+}
+
+/** "Show changes": what the current or last task changed, one folded entry per file. */
+export class ChangesModal extends Modal {
+  constructor(plugin, session) {
+    super(plugin.app);
+    this.plugin = plugin;
+    this.s = session;
+  }
+
+  async onOpen() {
+    this.titleEl.setText(t("changes.title"));
+    this.modalEl.addClass("sidecar-agent-changes-modal");
+    const el = this.contentEl;
+    el.addClass("sidecar-agent-changes");
+    const wait = el.createDiv({ cls: "sa-diff-note", text: t("changes.loading") });
+    const list = await this.plugin.turnDiffs(this.s);
+    if (this.isGone) return;
+    wait.remove();
+    if (!list.length) el.createDiv({ cls: "sa-diff-note", text: t("changes.empty") });
+    for (const x of list) this.renderFile(el, x, list.length === 1);
+    // Only while text is selected: hand it to the session as an excerpt
+    const btn = el.createEl("button", { cls: "sa-diff-send", text: t("changes.send") });
+    btn.hide();
+    btn.addEventListener("mousedown", (ev) => ev.preventDefault()); // keep the selection
+    btn.onclick = () => {
+      const sel = this.selectedText();
+      if (!sel) return;
+      this.close();
+      this.plugin.sendSelection(sel.text, sel.path);
+    };
+    this.onSelect = () => btn.toggle(!!this.selectedText());
+    el.ownerDocument.addEventListener("selectionchange", this.onSelect);
+  }
+
+  renderFile(el, x, open) {
+    const d = x.diff;
+    const box = el.createEl("details", { cls: "sa-diff-file" });
+    const head = box.createEl("summary");
+    head.createSpan({ cls: "sa-diff-name", text: path.basename(x.abs), attr: { "aria-label": x.rel || x.abs } });
+    const bits = [x.kind === "create" ? t("files.created") : "", x.kind === "delete" ? t("files.deleted") : "", x.sure ? "" : t("files.maybe")].filter(Boolean);
+    if (bits.length) head.createSpan({ cls: "sa-diff-meta", text: bits.join(", ") });
+    if (!d.none) head.createSpan({ cls: "sa-diff-count", text: [d.added && `+${d.added}`, d.removed && `−${d.removed}`].filter(Boolean).join(" ") });
+    const body = box.createDiv({ cls: "sa-diff-body" });
+    body.dataset.path = x.rel || x.abs;
+    // Rows are drawn when the file is unfolded
+    const draw = () => {
+      if (body.childElementCount) return;
+      if (d.none || !d.rows.length) return void body.createDiv({ cls: "sa-diff-note", text: t(d.none ? "changes.unknown" : "changes.same") });
+      const MAX = 600;
+      for (const r of d.rows.slice(0, MAX)) {
+        const row = body.createDiv({ cls: `sa-diff-row is-${r.op}` });
+        if (r.op === "gap") row.setText("⋯");
+        else if (r.op === "change") for (const g of r.segs) row.createSpan({ cls: g.op === "same" ? "" : `sa-diff-${g.op}`, text: g.text });
+        else row.setText(r.text || " ");
+      }
+      if (d.rows.length > MAX) body.createDiv({ cls: "sa-diff-note", text: t("files.more", { n: d.rows.length - MAX }) });
+    };
+    box.addEventListener("toggle", () => box.open && draw());
+    if (open) {
+      box.open = true;
+      draw();
+    }
+  }
+
+  /** Selected text inside one file, without the words that were removed from a changed line. */
+  // (Obsidian's Modal already has the fields "selection" and "doc")
+  selectedText() {
+    const sel = this.contentEl.ownerDocument.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+    const range = sel.getRangeAt(0);
+    const node = range.commonAncestorContainer;
+    const body = (node.nodeType === 1 ? node : node.parentElement)?.closest(".sa-diff-body");
+    if (!body || !this.contentEl.contains(body)) return null;
+    const frag = range.cloneContents();
+    for (const e of Array.from(frag.querySelectorAll("span.sa-diff-del, .is-gap"))) e.remove();
+    const rows = Array.from(frag.querySelectorAll(".sa-diff-row"));
+    const text = (rows.length ? rows.map((r) => r.textContent).join("\n") : frag.textContent).trim();
+    return text ? { text, path: body.dataset.path } : null;
+  }
+
+  onClose() {
+    this.isGone = true;
+    if (this.onSelect) this.contentEl.ownerDocument.removeEventListener("selectionchange", this.onSelect);
     this.contentEl.empty();
   }
 }

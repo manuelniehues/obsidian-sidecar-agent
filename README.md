@@ -62,6 +62,7 @@ Manual installation: download `main.js`, `manifest.json` and `styles.css` from t
 | Model / effort | Chips below the terminal. The switch applies to this session only. |
 | Stop | **Stop** button or Esc in the terminal. |
 | Compact | Click the context chip in the info line, the **compact** button from 85 % (Claude), or the command **Compact active session**. |
+| Changes of a task | Click the files chip, then **Show changes…**, or the command **Show changes of the last task**. One folded entry per file; selected text can go to the session. |
 | Session state | Pulsing agent icon = working. Dots on the tabs: orange = waiting for you, accent = finished while you were away (cleared when you open the tab). |
 
 Keyboard shortcuts in the terminal: Shift+Enter new line, ⌘C copy selection, ⌘K clear, ⌥←/→ word left/right, ⌘←/→ line start/end, ⌘⌫ delete line. Other ⌘ shortcuts stay with Obsidian. Option stays a character key, so `@`, `[`, `]`, `{`, `}`, `|`, `\` and `~` work on layouts that need Option for them.
@@ -79,6 +80,8 @@ Like the agents themselves, the plugin works with files outside your vault:
 | `~/.gemini/antigravity-cli/` | read only | Antigravity's conversation list, last conversation per folder, conversation transcripts (context size, state, touched files) and last chosen model. |
 | `~/Library/Caches/sidecar-agent/` | write | Session index (including the vault files each session touched), which chats already have a note, Claude usage limits, context fill level per Claude session, the current note context (one file per vault), the current session id and state per panel terminal. |
 | `~/Library/Application Support/sidecar-agent/` | write | Small Python scripts that Claude runs in plugin sessions: the status line (reads your usage limits and the context fill level), the note-context hook, and hooks that report the session id and the state (working, waiting, done). |
+
+If the vault folder is a Git repository, the plugin reads its state (`git status`, `git show`) when a task starts and when you open **Show changes…**. It never writes to the repository. Without Git, only changes made with Claude's own edit tools can be shown.
 
 Your global `~/.claude/settings.json` is never changed. Plugin sessions also get the environment variable `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` (task list tools, can be switched off). Plugin sessions get their status line, hook, color scheme and `autoContinueAtUsageLimit` through `--settings`, which applies to that process only.
 

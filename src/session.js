@@ -734,7 +734,10 @@ export class TerminalSession {
     this.agentState = state;
     this.stateAt = Date.now();
     // Start of a turn: time shown in the progress row while the agent works
-    if ((state === "busy" || state === "waiting") && prev !== "busy" && prev !== "waiting") this.turnStartedAt = Date.now();
+    if ((state === "busy" || state === "waiting") && prev !== "busy" && prev !== "waiting") {
+      this.turnStartedAt = Date.now();
+      this.snapshot = this.plugin.snapshotVault(); // for "Show changes"
+    }
     this.stateMsg = msg || "";
     this.idleChecks = 0;
     if (state === "busy" || !state) this.unseen = false;

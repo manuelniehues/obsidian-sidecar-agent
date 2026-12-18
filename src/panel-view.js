@@ -812,6 +812,12 @@ export class AgentPanelView extends ItemView {
         });
       }
       if (changed.length > MAX) head(t("files.more", { n: changed.length - MAX }));
+      m.addItem((i) =>
+        i
+          .setTitle(t("changes.show"))
+          .setIcon("file-diff")
+          .onClick(() => this.plugin.showChanges(s)),
+      );
     }
     if (ctx.length) {
       if (changed.length) m.addSeparator();

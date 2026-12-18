@@ -1125,3 +1125,66 @@ body.sa-resizing.sa-resizing * {
   background: none;
   cursor: copy;
 }
+
+/* ---- "Show changes": differences per file, folded */
+.sidecar-agent-changes-modal {
+  width: min(760px, 90vw);
+}
+.sidecar-agent-changes .sa-diff-file {
+  border-top: 1px solid var(--background-modifier-border);
+  padding: 6px 0;
+}
+.sidecar-agent-changes .sa-diff-file summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  cursor: pointer;
+}
+.sidecar-agent-changes .sa-diff-meta,
+.sidecar-agent-changes .sa-diff-count,
+.sidecar-agent-changes .sa-diff-note {
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+}
+.sidecar-agent-changes .sa-diff-count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.sidecar-agent-changes .sa-diff-body {
+  margin-top: 6px;
+  font-size: var(--font-ui-small);
+  user-select: text;
+}
+.sidecar-agent-changes .sa-diff-row {
+  padding: 1px 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-left: 2px solid transparent;
+}
+.sidecar-agent-changes .sa-diff-row.is-same,
+.sidecar-agent-changes .sa-diff-row.is-gap {
+  color: var(--text-faint);
+}
+.sidecar-agent-changes .sa-diff-row.is-add {
+  border-left-color: var(--color-green);
+}
+.sidecar-agent-changes .sa-diff-row.is-del {
+  border-left-color: var(--color-red);
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+.sidecar-agent-changes .sa-diff-row.is-change {
+  border-left-color: var(--text-faint);
+}
+.sidecar-agent-changes .sa-diff-add {
+  background: rgba(var(--color-green-rgb), 0.16);
+}
+.sidecar-agent-changes .sa-diff-del {
+  color: var(--text-faint);
+  text-decoration: line-through;
+}
+.sidecar-agent-changes .sa-diff-send {
+  position: sticky;
+  bottom: 0;
+  float: right;
+}
