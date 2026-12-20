@@ -10,7 +10,7 @@ import { AGENTS, expandHome } from "./util";
 import { TaskButton } from "./task-button";
 import { fillPrompt, parseFolders } from "./task-logic";
 
-const SCAN_TIMEOUT_MS = 3 * 60000;
+const SCAN_TIMEOUT_MS = 5 * 60000;
 
 /** "Scan 2026-12-10 14-05-33.pdf" */
 export function scanFileName(d = new Date()) {
