@@ -95,17 +95,39 @@ export function agyQuotaStop(stdout, now = Date.now()) {
 }
 
 /**
+ * Parses rows from Antigravity's conversation_summaries.db (tab-separated: id, status, not_fully_idle)
+ * into Map(id -> "idle" | "busy" | ""). Only rows with CASCADE_RUN_STATUS_IDLE and not_fully_idle=0 count
+ * as idle; empty status values (older agy entries) stay unknown ("").
+ */
+export function parseAgyRunStates(stdout) {
+  const out = new Map();
+  for (const line of String(stdout || "").split("\n")) {
+    if (!line.trim()) continue;
+    const [id, status, notIdle] = line.split("\t");
+    if (!id) continue;
+    const busyFlag = notIdle === "1" || notIdle === "true";
+    if (status === "CASCADE_RUN_STATUS_IDLE" && !busyFlag) out.set(id, "idle");
+    else if (busyFlag || status === "CASCADE_RUN_STATUS_RUNNING" || status === "CASCADE_RUN_STATUS_BUSY" || status === "CASCADE_RUN_STATUS_CANCELING") out.set(id, "busy");
+    else out.set(id, "");
+  }
+  return out;
+}
+
+/**
  * End of an Antigravity transcript (brain/<id>/.system_generated/logs/transcript.jsonl):
- * {at, used_tokens, final, text} or null. used_tokens = input_tokens + cache_read_tokens of the last model
- * response (agy reports no window size). final = the last step is a finished model response without tool
- * calls, i.e. the answer is complete and agy waits for the user.
+ * {at, used_tokens, final, waiting, answer, background, text, answerText} or null.
+ * used_tokens = input_tokens + cache_read_tokens of the last model response (agy reports no window size).
+ * final = the last step is a finished model response without tool calls and no running background task,
+ * i.e. the answer is complete and agy waits for the user.
+ * waiting = the last step is a model response waiting on an ask_question prompt.
  */
 export function agyTail(text, mtime = 0) {
   const lines = String(text).split("\n");
   let rec = null;
   let last;
-  const started = new Set();
+  const started = new Map(); // task id -> { isTimer }
   const finished = new Set();
+  const firedSenders = new Set();
   for (let i = lines.length - 1; i >= 0; i--) {
     if (!lines[i].trim()) continue;
     let d;
@@ -117,19 +139,32 @@ export function agyTail(text, mtime = 0) {
     // agy compacts the conversation after an answer: such a step is no activity and hides nothing
     if (d.type === "CHECKPOINT" || d.type === "CONVERSATION_HISTORY") continue;
     if (last === undefined) last = d;
-    // Background tasks: agy continues by itself when one finishes. The step keeps status RUNNING in the
-    // transcript even afterwards, the end comes as a system message naming the task id. A task agy cancels
-    // itself ends the same way, the system message may arrive late, so its own "cancelled." counts too.
     const c = typeof d.content === "string" ? d.content : "";
-    let m = c.match(/running as a background task with task id: (\S+)/);
-    if (m) started.add(m[1]);
-    for (m of c.matchAll(/Task(?: id)? "([^"]+)" (?:finished|was canceled|cancelled)/g)) finished.add(m[1]);
+    // Background tasks: agy continues by itself when one finishes. The step keeps status RUNNING in the
+    // transcript even afterwards. Only real RUNNING tool steps count, otherwise file or command outputs
+    // quoting the phrase would look like a live background task forever.
+    if (d.status === "RUNNING" && (d.type === "GENERIC" || d.type === "RUN_COMMAND")) {
+      const m = c.match(/^Tool is running as a background task with task id: (\S+)/m);
+      if (m) started.set(m[1], { isTimer: /^Task Description:\s*Timer:/m.test(c) });
+    }
+    // Shell tasks end with Task id "..." finished/was canceled/cancelled; one-shot timers send a
+    // SYSTEM_MESSAGE with sender=<task-id> and no "finished" line.
+    if (d.type === "SYSTEM_MESSAGE" || (d.type === "GENERIC" && d.status === "DONE")) {
+      for (const m of c.matchAll(/Task(?: id)? "([^"]+)" (?:finished|was canceled|cancelled)/g)) finished.add(m[1]);
+      if (d.type === "SYSTEM_MESSAGE") {
+        for (const m of c.matchAll(/\bsender=(\S+)/g)) firedSenders.add(m[1]);
+      }
+    }
     if (!rec && d.input_tokens != null) rec = { at: Date.parse(d.created_at) || mtime, used_tokens: (d.input_tokens || 0) + (d.cache_read_tokens || 0) };
   }
   if (!last) return rec;
-  const background = [...started].filter((id) => !finished.has(id)).length;
-  const final = last.type === "PLANNER_RESPONSE" && last.status === "DONE" && !(last.tool_calls && last.tool_calls.length) && !background;
-  return { ...(rec || { at: mtime, used_tokens: 0 }), final, background, text: final ? String(last.content || "") : "" };
+  const background = [...started].filter(([id, info]) => !finished.has(id) && !(info.isTimer && firedSenders.has(id))).length;
+  const toolCalls = Array.isArray(last.tool_calls) ? last.tool_calls : [];
+  const waiting = last.type === "PLANNER_RESPONSE" && last.status === "DONE" && toolCalls.some((tc) => tc?.name === "ask_question");
+  const answer = last.type === "PLANNER_RESPONSE" && last.status === "DONE" && !toolCalls.length;
+  const final = answer && !background;
+  const answerText = answer ? String(last.content || "") : "";
+  return { ...(rec || { at: mtime, used_tokens: 0 }), final, waiting, answer, background, text: final ? answerText : "", answerText };
 }
 
 // ------------------------------------------------------------------ command bar (code blocks of the last answer)

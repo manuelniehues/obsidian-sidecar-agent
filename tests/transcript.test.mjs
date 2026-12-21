@@ -5,7 +5,7 @@ import fs from "fs";
 import path from "path";
 import { FIX } from "./helpers.mjs";
 import { presetLabel } from "../src/presets.js";
-import { agyQuotaStop, agyTail, creditsShown, findUsageLimit, ingestLine, osc52Text, parseResetText, toMs, touchesFile } from "../src/transcript.js";
+import { agyQuotaStop, agyTail, creditsShown, findUsageLimit, ingestLine, osc52Text, parseAgyRunStates, parseResetText, toMs, touchesFile } from "../src/transcript.js";
 
 const claudeLines = fs.readFileSync(path.join(FIX, "claude", "11111111-2222-3333-4444-555555555555.jsonl"), "utf8").split("\n").filter(Boolean);
 
@@ -93,6 +93,83 @@ test("Antigravity tail: tokens and whether the answer is complete", () => {
   // An error is no end: agy retries by itself
   const err = [bg[0], JSON.stringify({ step_index: 2, source: "SYSTEM", type: "ERROR_MESSAGE", status: "DONE", content: "" })];
   assert.equal(agyTail(err.join("\n")).final, false);
+
+  // One-shot timers fire as a SYSTEM_MESSAGE with sender=<task-id> and no "Task ... finished" line
+  const timerPending = [
+    bg[0],
+    JSON.stringify({
+      step_index: 1,
+      type: "GENERIC",
+      status: "RUNNING",
+      content: "Created At: 2026-12-21T12:48:40+01:00\nTool is running as a background task with task id: c1/task-61\nTask Description: Timer: 18s, Prompt: Check status",
+    }),
+    JSON.stringify({ step_index: 2, type: "PLANNER_RESPONSE", status: "DONE", input_tokens: 100, content: "Warte 18s" }),
+  ];
+  assert.deepEqual([agyTail(timerPending.join("\n")).final, agyTail(timerPending.join("\n")).background], [false, 1]);
+  const timerDone = [
+    ...timerPending,
+    JSON.stringify({
+      step_index: 3,
+      type: "SYSTEM_MESSAGE",
+      status: "DONE",
+      content: "<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-21T11:49:02Z sender=c1/task-61 priority=MESSAGE_PRIORITY_HIGH content=Check status\n</SYSTEM_MESSAGE>",
+    }),
+    JSON.stringify({ step_index: 4, type: "PLANNER_RESPONSE", status: "DONE", input_tokens: 120, content: "Alles fertig" }),
+  ];
+  assert.deepEqual([agyTail(timerDone.join("\n")).final, agyTail(timerDone.join("\n")).background, agyTail(timerDone.join("\n")).text], [true, 0, "Alles fertig"]);
+
+  // A shell command whose mid-run notification has sender=<id> is NOT finished until "Task ... finished" arrives
+  const midNotify = [
+    ...bg,
+    JSON.stringify({
+      step_index: 4,
+      type: "SYSTEM_MESSAGE",
+      status: "DONE",
+      content: "<SYSTEM_MESSAGE>\n[Message] sender=c1/task-2 content=Command is still running\n</SYSTEM_MESSAGE>",
+    }),
+    JSON.stringify({ step_index: 5, type: "PLANNER_RESPONSE", status: "DONE", input_tokens: 125, content: "Läuft noch" }),
+  ];
+  assert.deepEqual([agyTail(midNotify.join("\n")).final, agyTail(midNotify.join("\n")).background], [false, 1]);
+
+  // Quoted background-task text in a completed command/file read must not look like a running task
+  const quoted = [
+    bg[0],
+    JSON.stringify({
+      step_index: 1,
+      type: "GENERIC",
+      status: "DONE",
+      content: "Command exited with code 0.\nTool is running as a background task with task id: fake/task-99\nTask Description: sleep 10",
+    }),
+    JSON.stringify({ step_index: 2, type: "PLANNER_RESPONSE", status: "DONE", input_tokens: 110, content: "Gelesen" }),
+  ];
+  assert.deepEqual([agyTail(quoted.join("\n")).final, agyTail(quoted.join("\n")).background], [true, 0]);
+
+  // ask_question waits for the user (not busy)
+  const asking = [
+    bg[0],
+    JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", status: "DONE", input_tokens: 110, tool_calls: [{ name: "ask_question" }], content: "" }),
+  ];
+  const askRes = agyTail(asking.join("\n"));
+  assert.deepEqual([askRes.final, askRes.waiting], [false, true]);
+});
+
+test("Antigravity run states from conversation_summaries.db", () => {
+  const m = parseAgyRunStates(
+    [
+      "c1\tCASCADE_RUN_STATUS_IDLE\t0",
+      "c2\tCASCADE_RUN_STATUS_IDLE\t1",
+      "c3\tCASCADE_RUN_STATUS_RUNNING\t1",
+      "c4\tCASCADE_RUN_STATUS_RUNNING\t0",
+      "c5\tCASCADE_RUN_STATUS_CANCELING\t1",
+      "c6\t\t0",
+    ].join("\n"),
+  );
+  assert.equal(m.get("c1"), "idle");
+  assert.equal(m.get("c2"), "busy");
+  assert.equal(m.get("c3"), "busy");
+  assert.equal(m.get("c4"), "busy");
+  assert.equal(m.get("c5"), "busy");
+  assert.equal(m.get("c6"), "");
 });
 
 test("standard task label: name, else start of the first message", () => {

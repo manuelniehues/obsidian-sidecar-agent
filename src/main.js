@@ -25,6 +25,7 @@ import {
   findUsageLimit,
   agyTail,
   agyQuotaStop,
+  parseAgyRunStates,
   AGY_QUOTA_SQL,
   extractCommands,
   lastAssistantText,
@@ -622,7 +623,7 @@ export default class SidecarAgentPlugin extends Plugin {
     if (!s?.st?.sessionId) return [];
     if (s.st.agent === "agy") {
       const rec = this.readAgyContext(s.st.sessionId);
-      return rec?.final ? extractCommands(rec.text) : [];
+      return rec?.final || (s.agentState === "done" && rec?.answer) ? extractCommands(rec.answerText || rec.text) : [];
     }
     if (s.st.agent !== "claude") return [];
     const file = path.join(this.store.paths.claudeDir, `${s.st.sessionId}.jsonl`);
@@ -801,8 +802,9 @@ export default class SidecarAgentPlugin extends Plugin {
       changed = true;
       // An older transcript of a resumed conversation says nothing about now
       if (!rec || (first && mtime < s.startedAt)) continue;
-      if (rec.final && !s.agentState) s.setAgentState("busy", "", { quiet: true });
-      s.setAgentState(rec.final ? "done" : "busy", rec.final ? rec.text : "");
+      const next = rec.final ? "done" : rec.waiting ? "waiting" : "busy";
+      if (next !== "busy" && !s.agentState) s.setAgentState("busy", "", { quiet: true });
+      s.setAgentState(next, rec.final ? rec.text : "");
     }
     if (changed) this.trigger("context-changed");
   }
@@ -904,10 +906,18 @@ export default class SidecarAgentPlugin extends Plugin {
   }
 
   /**
-   * An interrupt with Esc ends a turn without a Stop hook. Every 30 s, sessions that still count as
-   * working are checked against `claude agents --json`; twice not busy there means the turn is over.
+   * Every 30 s, sessions that still count as working are checked against the agent's own state:
+   * Claude via `claude agents --json`, Antigravity via conversation_summaries.db.
    */
   async verifyBusy() {
+    await Promise.all([this.verifyClaudeBusy(), this.verifyAgyBusy()]);
+  }
+
+  /**
+   * An interrupt with Esc ends a Claude turn without a Stop hook. Twice not busy in `claude agents --json`
+   * means the turn is over.
+   */
+  async verifyClaudeBusy() {
     // Not for sessions waiting on background tasks: Claude reports them as idle, yet they continue by themselves
     const busy = [...this.terminals].filter((s) => s.st.agent === "claude" && s.running && s.agentState === "busy" && !(s.bgTasks > 0) && Date.now() - s.stateAt > 20000);
     if (!busy.length) return;
@@ -921,6 +931,43 @@ export default class SidecarAgentPlugin extends Plugin {
       }
       s.idleChecks = (s.idleChecks || 0) + 1;
       if (s.idleChecks >= 2) s.setAgentState("idle", "", { quiet: true });
+    }
+  }
+
+  /**
+   * Antigravity has no hooks; Esc interrupts, quota errors, or early-cancelled timers (TimerCondition)
+   * can leave the transcript without a final response. Twice idle (status=CASCADE_RUN_STATUS_IDLE and
+   * not_fully_idle=0) in conversation_summaries.db with no fresh transcript write ends the busy state.
+   */
+  async verifyAgyBusy() {
+    const busy = [...this.terminals].filter(
+      (s) => s.st.agent === "agy" && s.running && s.agentState === "busy" && s.st.sessionId && /^[0-9a-f-]+$/i.test(s.st.sessionId) && Date.now() - s.stateAt > 20000,
+    );
+    if (!busy.length || !fs.existsSync(AGY_DB)) return;
+    const ids = [...new Set(busy.map((s) => s.st.sessionId))];
+    const inList = ids.map((id) => `'${id}'`).join(",");
+    const q = `select conversation_id, status, not_fully_idle from conversation_summaries where conversation_id in (${inList})`;
+    const args = fs.existsSync(`${AGY_DB}-wal`) ? ["-readonly", AGY_DB] : [`file:${AGY_DB}?immutable=1`];
+    let states;
+    try {
+      const { stdout } = await run("/usr/bin/sqlite3", ["-separator", "\t", ...args, q], { timeout: 5000 });
+      states = parseAgyRunStates(stdout);
+    } catch (e) {
+      console.warn("[sidecar-agent] agy busy check", e);
+      return;
+    }
+    for (const s of busy) {
+      if (!this.terminals.has(s) || !s.running || s.agentState !== "busy") continue;
+      if (states.get(s.st.sessionId) !== "idle" || this.agyTranscriptAge(s.st.sessionId) < 10000) {
+        s.idleChecks = 0;
+        continue;
+      }
+      s.idleChecks = (s.idleChecks || 0) + 1;
+      if (s.idleChecks >= 2) {
+        const rec = this.readAgyContext(s.st.sessionId);
+        if (rec?.answer) s.setAgentState("done", rec.answerText || "");
+        else s.setAgentState("idle", "", { quiet: true });
+      }
     }
   }
 
