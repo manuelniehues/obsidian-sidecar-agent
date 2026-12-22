@@ -75,7 +75,7 @@ export function sortAgyModels(models) {
 // Names always carry the version ("Opus 5.5"): an alias gets the newest version seen in the session
 // transcripts, at least the one known at release time.
 const CLAUDE_FAMILIES = { fable: 100, opus: 90, sonnet: 70, haiku: 50 };
-const KNOWN_VERSIONS = { fable: "5.2", opus: "5.5", sonnet: "5.5", haiku: "5.5" };
+const KNOWN_VERSIONS = { fable: "5.2", opus: "5.6", sonnet: "5.6", haiku: "5.5" };
 export const CLAUDE_VARIANT_EFFORTS = ["high", "medium"];
 const FULL_ID = /^claude-(fable|opus|sonnet|haiku)-(\d+)-(\d+)(.*)$/i;
 

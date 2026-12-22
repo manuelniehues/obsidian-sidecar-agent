@@ -61,9 +61,9 @@ test("sortClaudeModels: Fable, Opus, Opus plan, Sonnet, Haiku, newer first", () 
 });
 
 test("Claude names always carry the version", () => {
-  assert.equal(claudeModelName("opus"), "Opus 5.5");
+  assert.equal(claudeModelName("opus"), "Opus 5.6");
   assert.equal(claudeModelName("fable"), "Fable 5.2");
-  assert.equal(claudeModelName("opusplan"), "Opus 5.5 Plan");
+  assert.equal(claudeModelName("opusplan"), "Opus 5.6 Plan");
   assert.equal(claudeModelName("claude-sonnet-4-6"), "Sonnet 4.6");
   assert.equal(claudeModelName("claude-opus-5-5-high"), "Opus 5.5 · High");
   assert.equal(claudeModelName("gemini-4-argon-medium"), "gemini-4-argon-medium");
@@ -75,7 +75,7 @@ test("Claude names always carry the version", () => {
 
 test("claudeVariants: high before medium per model, with version", () => {
   const v = claudeVariants([["sonnet", "sonnet"], ["opus", "opus"]]);
-  assert.deepEqual(v.map((x) => x.label), ["Opus 5.5 · High", "Opus 5.5 · Medium", "Sonnet 5.5 · High", "Sonnet 5.5 · Medium"]);
+  assert.deepEqual(v.map((x) => x.label), ["Opus 5.6 · High", "Opus 5.6 · Medium", "Sonnet 5.6 · High", "Sonnet 5.6 · Medium"]);
   assert.deepEqual(splitVariant(v[1].value), { model: "opus", effort: "medium" });
   assert.deepEqual(splitVariant("opus"), { model: "opus" });
 });
