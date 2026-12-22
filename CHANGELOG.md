@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.24.0
+
+- New "Show changes…" in the menu of the files chip (also as a command): shows what the last task changed, one folded entry per file, with changed words marked. Select text there to send it to the session.
+- New button "Last prompt" below "Jump to top": goes to your last prompt, each further click goes one prompt back. It also finds prompts that started a skill or slash command.
+- Model names in the Claude pickers show Opus 5.6 and Sonnet 5.6.
+- Scan button: the scan command may now take up to 5 minutes, for scanners that start slowly.
+- Fixed: Antigravity tabs could keep pulsing after a session had finished, for example after a timer, an interrupt or a used-up quota. A question from Antigravity now shows as waiting for input.
+- Fixed: the inbox button could show a warning after processing files from a folder outside the vault, because it checked an outdated file list.
+
 ## 1.23.0
 
 - New setting "Remote Control server" (off by default). While Obsidian is open, the plugin keeps `claude remote-control` running in the vault, so a new session started in the Claude app or on claude.ai/code gets an answer from this computer. It stops with Obsidian, together with the sessions it started. If it keeps stopping, it is not restarted and the developer console says why. The command "Copy Remote Control link" copies the link to this computer's Remote Control environment, so a phone opens the right one.
