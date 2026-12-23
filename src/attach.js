@@ -25,6 +25,26 @@ async function toJpeg(file, time, size, prefix) {
   });
 }
 
+/** Quick Look thumbnail (macOS) for PDFs, Office files, videos and the like; null if Quick Look has none. */
+async function quickLookThumb(file, time) {
+  const out = convertedPath(file, time, CONVERT_DIR, "ql-", ".png");
+  if (fs.existsSync(out)) return out;
+  // qlmanage names its output after the file: a folder of its own per call avoids clashes
+  const tmp = await fs.promises.mkdtemp(path.join(os.tmpdir(), "sidecar-ql-"));
+  try {
+    await new Promise((resolve) => execFile("/usr/bin/qlmanage", ["-t", "-s", "160", "-o", tmp, file], { timeout: 15000 }, () => resolve()));
+    const made = (await fs.promises.readdir(tmp)).find((n) => n.endsWith(".png"));
+    if (!made) return null;
+    await fs.promises.mkdir(CONVERT_DIR, { recursive: true });
+    await fs.promises.rename(path.join(tmp, made), out);
+    return out;
+  } catch {
+    return null;
+  } finally {
+    fs.promises.rm(tmp, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 const fileUrl = (p, time) => Platform.resourcePathPrefix + encodeURI(p.replace(/^\//, "")) + `?${Math.round(time)}`;
 
 /** "now", "5 min", "3 h", "2 d", then the date. */
@@ -85,7 +105,15 @@ export class AttachButton {
         const img = row.createEl("img", { cls: "sa-attach-thumb", attr: { decoding: "async", alt: "" } });
         toJpeg(f.path, f.time, 96, "thumb-").then((p) => (p ? img.setAttr("src", fileUrl(p, f.time)) : img.addClass("sa-attach-icon")));
       } else {
-        setIcon(row.createSpan({ cls: "sa-attach-thumb sa-attach-icon" }), isImage(f.name) ? "image" : "file");
+        const icon = row.createSpan({ cls: "sa-attach-thumb sa-attach-icon" });
+        setIcon(icon, isImage(f.name) ? "image" : "file");
+        // PDFs, Office files, videos: Quick Look preview in place of the icon when there is one
+        if (Platform.isMacOS && !isImage(f.name)) {
+          quickLookThumb(f.path, f.time).then((p) => {
+            if (!p || !icon.isConnected) return;
+            icon.replaceWith(createEl("img", { cls: "sa-attach-thumb sa-attach-doc", attr: { src: fileUrl(p, f.time), decoding: "async", alt: "" } }));
+          });
+        }
       }
       const txt = row.createDiv({ cls: "sa-attach-text" });
       txt.createDiv({ cls: "sa-attach-name", text: f.name });

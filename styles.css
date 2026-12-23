@@ -1211,6 +1211,10 @@ body.sa-resizing.sa-resizing * {
   border-radius: var(--radius-s);
   background: var(--background-secondary);
 }
+.sa-attach-doc {
+  object-position: top; /* documents: the top of the first page */
+  background: #fff;
+}
 .sa-attach-icon {
   display: inline-flex;
   align-items: center;

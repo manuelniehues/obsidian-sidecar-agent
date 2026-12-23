@@ -46,4 +46,5 @@ test("HEIC and TIFF are converted, to a path per file and time", () => {
   assert.ok(needsConversion("IMG_0062.HEIC") && needsConversion("a.tif") && !needsConversion("a.png"));
   assert.equal(convertedPath("/x/IMG_0062.HEIC", 36, "/tmp/c"), "/tmp/c/IMG_0062-10.jpg");
   assert.equal(convertedPath("/x/a b.heic", 36, "/tmp/c", "thumb-"), "/tmp/c/thumb-a b-10.jpg");
+  assert.equal(convertedPath("/x/Brief.pdf", 36, "/tmp/c", "ql-", ".png"), "/tmp/c/ql-Brief-10.png");
 });

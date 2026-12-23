@@ -42,9 +42,9 @@ export function needsConversion(name) {
 }
 
 /** Where the converted copy of an image goes: per file and modification time, so a changed file is converted again. */
-export function convertedPath(file, time, dir, prefix = "") {
+export function convertedPath(file, time, dir, prefix = "", ext = ".jpg") {
   const base = path.basename(file).replace(/\.[^.]+$/, "");
-  return path.join(dir, `${prefix}${base}-${Math.round(time).toString(36)}.jpg`);
+  return path.join(dir, `${prefix}${base}-${Math.round(time).toString(36)}${ext}`);
 }
 
 export function isImage(name) {
