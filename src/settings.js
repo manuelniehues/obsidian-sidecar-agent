@@ -79,6 +79,8 @@ export const DEFAULT_SETTINGS = {
   inboxAutoHost: "", // the device the auto start was switched on on (settings may sync to other devices)
   inboxAutoMinutes: 30,
   inboxAutoHours: "", // "08:00-20:00", empty = any time
+  attachEnabled: false, // file button: newest files from Desktop and Downloads into the prompt line
+  attachFolders: "", // one folder per line; empty = ~/Desktop and ~/Downloads
   scanEnabled: false, // scan button left of the inbox button: scan the flatbed, then process the inbox
   scanCommand: "~/bin/escl-scan", // called with the output PDF path; exit 2 = scanner offline, 3 = busy
   scanFolder: "", // where the scan goes; empty = first inbox folder outside the vault, else the vault inbox
@@ -545,6 +547,39 @@ export class SidecarSettingTab extends PluginSettingTab {
             p.placeTaskButtons();
           }),
       );
+    new Setting(el)
+      .setName(t("set.attach"))
+      .setDesc(t("set.attachDesc"))
+      .addToggle((tg) =>
+        tg.setValue(!!s.attachEnabled).onChange(async (v) => {
+          s.attachEnabled = v;
+          await save();
+          // Rebuild the others so the file button keeps its place left of them in the status bar
+          p.scanner.button?.destroy();
+          p.scanner.button = null;
+          p.inbox.button?.destroy();
+          p.inbox.button = null;
+          p.attach.refresh();
+          p.scanner.refresh();
+          p.inbox.refresh();
+          this.display();
+        }),
+      );
+    if (s.attachEnabled) {
+      new Setting(el)
+        .setName(t("set.attachFolders"))
+        .setDesc(t("set.attachFoldersDesc"))
+        .addTextArea((ta) =>
+          ta
+            .setPlaceholder("~/Desktop\n~/Downloads")
+            .setValue(s.attachFolders || "")
+            .onChange(async (v) => {
+              s.attachFolders = v;
+              await save();
+              p.attach.button?.render();
+            }),
+        );
+    }
     new Setting(el)
       .setName(t("set.inboxFolder"))
       .setDesc(t("set.inboxFolderDesc"))

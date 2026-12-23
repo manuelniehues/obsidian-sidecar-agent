@@ -42,6 +42,7 @@ import { t, setLanguage } from "./i18n";
 import { Dictation } from "./dictation";
 import { InboxButton } from "./inbox";
 import { ScanButton } from "./scan";
+import { AttachButton, filePath } from "./attach";
 import { PresetButtons } from "./task-button";
 import { RemoteControlServer } from "./rc-server";
 import { fileChange, takeSnapshot } from "./changes";
@@ -66,6 +67,7 @@ export default class SidecarAgentPlugin extends Plugin {
     this.archive = new ChatArchive(this);
     this.store = new SessionStore(this);
     this.dictation = new Dictation(this);
+    this.attach = new AttachButton(this);
     this.scanner = new ScanButton(this);
     this.inbox = new InboxButton(this);
     this.presetButtons = new PresetButtons(this);
@@ -152,6 +154,7 @@ export default class SidecarAgentPlugin extends Plugin {
     });
     this.addCommand({ id: "process-inbox", name: t("cmd.processInbox"), callback: () => this.inbox.run() });
     this.addCommand({ id: "scan-to-inbox", name: t("cmd.scanToInbox"), callback: () => (this.scanner.button ? this.scanner.button.click() : this.scanner.refresh()) });
+    this.addCommand({ id: "attach-file", name: t("cmd.attachFile"), callback: () => this.attach.showMenu() });
     this.addCommand({ id: "dictate", name: t("cmd.dictate"), callback: () => this.dictation.toggle() });
     this.addCommand({ id: "toggle-focus-lock", name: t("cmd.focusLock"), callback: () => this.toggleFocusLock() });
     this.addCommand({ id: "reload-when-idle", name: t("cmd.reloadIdle"), callback: () => this.reloadWhenIdle() });
@@ -220,6 +223,7 @@ export default class SidecarAgentPlugin extends Plugin {
       this.tickLimits();
       window.setTimeout(() => this.tickLimits(), 5000);
       this.archive.start();
+      this.attach.refresh(); // first: in the status bar the file button sits left of scan and inbox
       this.scanner.refresh(); // before the inbox: in the status bar the scan button sits left of it
       this.inbox.start();
       this.presetButtons.refresh();
@@ -272,6 +276,7 @@ export default class SidecarAgentPlugin extends Plugin {
   }
 
   onunload() {
+    this.attach?.closeMenu();
     this.rcServer?.stop();
     this.archive?.stop();
     this.dictation?.cancel();
@@ -1720,11 +1725,12 @@ export default class SidecarAgentPlugin extends Plugin {
   /** Task buttons shown in the panel's info row (not those placed in the status bar). */
   panelTaskButtons() {
     if (this.settings.taskButtonsPlace === "statusbar") return [];
-    return [this.scanner?.button, this.inbox?.button, ...(this.presetButtons?.buttons.values() || [])].filter(Boolean);
+    return [this.attach?.button, this.scanner?.button, this.inbox?.button, ...(this.presetButtons?.buttons.values() || [])].filter(Boolean);
   }
 
   /** Moves all task buttons after the "Place of the task buttons" setting changed. */
   placeTaskButtons() {
+    this.attach?.button?.place();
     this.scanner?.button?.place();
     this.inbox?.button?.place();
     for (const b of this.presetButtons?.buttons.values() || []) b.place();
@@ -2019,6 +2025,12 @@ export default class SidecarAgentPlugin extends Plugin {
     const files = dm?.file ? [dm.file] : dm?.files || [];
     if (files.length) {
       insert(files.map((f) => mention(f.path)).join(" ") + " ");
+      return;
+    }
+    // Files from Finder (or another app): their paths as @-mentions
+    const outside = [...(ev.dataTransfer?.files || [])].map((f) => filePath(f)).filter(Boolean);
+    if (outside.length) {
+      insert(outside.map((p) => mention(p)).join(" ") + " ");
       return;
     }
     const txt = ev.dataTransfer?.getData("text/plain");
