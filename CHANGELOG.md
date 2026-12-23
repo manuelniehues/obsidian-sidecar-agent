@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.25.0
+
+- New file button (setting "Show the file button" in the inbox section, off by default). A paper clip left of the scan and inbox buttons lists the newest files from Desktop and Downloads, with a preview for images, PDFs and other documents. A click puts the file into the prompt line as a mention, without sending, so you can add what to do with it. Handy in full screen, where dragging a file in from Finder is awkward. iPhone photos (HEIC) are converted to JPEG first, because Claude cannot read HEIC. "Other file …" opens the file dialog. The folders can be changed in the settings. Command "Insert a file from Desktop or Downloads".
+- Files dragged in from Finder now arrive in the prompt line as mentions. Before, only notes from the file explorer and text were taken.
+
 ## 1.24.0
 
 - New "Show changes…" in the menu of the files chip (also as a command): shows what the last task changed, one folded entry per file, with changed words marked. Select text there to send it to the session.
