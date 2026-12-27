@@ -15,6 +15,8 @@ import { webglBroken } from "./render";
 import { t } from "./i18n";
 import { backgroundState, creditsShown, findBackgroundSession, osc52Text, parseBackgrounded } from "./transcript";
 import { jumpToPrompt } from "./prompt-nav";
+import { STALL_MS, expectsEcho, hasVisibleText, stallAction } from "./stall";
+import { ConfirmModal } from "./modals";
 import { crossLineLinks, findPathCandidates, findWikilinks } from "./schedule";
 
 // Processes that are shutting down. Kept on window so it survives a plugin reload.
@@ -464,10 +466,58 @@ export class TerminalSession {
   input(data) {
     if (this.proc?.stdin?.writable) {
       this.proc.stdin.write(data);
+      if (this.bgId && expectsEcho(data)) this.armStall();
       return true;
     }
     if (this.exited && (data === "\r" || data === "\n")) this.restart();
     return false;
+  }
+
+  /** Expect visible output soon (see onStall). */
+  armStall() {
+    if (!this.stallTimer) this.stallTimer = window.setTimeout(() => this.onStall(), STALL_MS);
+  }
+
+  clearStall() {
+    window.clearTimeout(this.stallTimer);
+    this.stallTimer = 0;
+  }
+
+  /** Typed text got no reaction: reconnect, and if that did not help, offer to restart the session. */
+  async onStall() {
+    this.stallTimer = 0;
+    if (!this.proc || !this.term) return;
+    const action = stallAction(Date.now(), this.reconnectedAt, this.stallAskedAt);
+    console.warn(`[sidecar-agent] no reaction to typed text, ${action}`, this.bgId);
+    if (action === "reconnect") await this.reconnect();
+    if (action !== "ask") return;
+    this.stallAskedAt = Date.now();
+    const proc = this.proc;
+    const m = new ConfirmModal(this.plugin.app, { title: t("modal.stallTitle"), text: t("modal.stallText", { title: this.title() }), ok: t("menu.restart"), cancel: t("modal.busyCancel") });
+    m.open();
+    if (!(await m.result) || this.proc !== proc) return;
+    this.kill({ stop: true });
+    this.term?.reset();
+    this.restart();
+  }
+
+  /** Background mode: replaces the terminal connection; the session itself keeps running. */
+  async reconnect() {
+    const proc = this.proc;
+    if (!proc || !this.bgId || this.reconnecting) return;
+    this.reconnecting = true;
+    try {
+      this.reconnectedAt = Date.now();
+      await this.plugin.saveStallReport(proc.pid, this.bgId);
+      if (this.proc !== proc || !this.term) return; // closed or restarted meanwhile
+      this.checkReconnect = true;
+      this.kill();
+      this.term.reset();
+      this.term.write(`\x1b[2m↻ ${t("term.reconnecting")}\x1b[0m\r\n`);
+      this.restart();
+    } finally {
+      this.reconnecting = false;
+    }
   }
 
   /** Send text to the program. paste=true uses bracketed paste (safe for multiple lines). */
@@ -612,8 +662,12 @@ export class TerminalSession {
     this.proc = proc;
     this.startedAt = Date.now();
     this.readyAt = 0;
+    if (cmd.attach && this.checkReconnect) this.armStall(); // the screen has to come back, else the session itself hangs
+    this.checkReconnect = false;
     if (cmd.initialState) this.setAgentState(cmd.initialState, "", { quiet: true });
     proc.stdout.on("data", (d) => {
+      if (this.proc !== proc) return; // replaced: late output must not mix into the new screen
+      if (this.stallTimer && hasVisibleText(d)) this.clearStall();
       this.term?.write(d);
       if (!this.readyAt) {
         this.readyAt = Date.now();
@@ -624,6 +678,7 @@ export class TerminalSession {
     proc.on("error", (e) => this.term?.write(`\r\n\x1b[31m${t("term.startFailed", { msg: e.message })}\x1b[0m\r\n`));
     proc.on("exit", (code) => {
       if (this.proc !== proc) return;
+      this.clearStall();
       this.proc = null;
       this.started = false;
       this.exited = true;
@@ -750,6 +805,7 @@ export class TerminalSession {
     if (stop && this.st.bgKey) this.stopBackground();
     const p = this.proc;
     this.proc = null;
+    this.clearStall();
     if (!p) return;
     this.started = false;
     this.exited = true;

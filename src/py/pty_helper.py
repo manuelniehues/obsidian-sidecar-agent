@@ -15,6 +15,8 @@ import sys
 import termios
 import time
 
+MAX_PENDING = 1 << 20  # keystrokes kept for a program that is not reading; beyond that Obsidian waits
+
 
 def write_all(fd, data):
     view = memoryview(data)
@@ -54,39 +56,59 @@ def main():
     signal.signal(signal.SIGTERM, terminate)
     signal.signal(signal.SIGHUP, terminate)
 
-    inputs = [0, master]
+    # Never block on input for the program: while it prints it may not read, and if this relay then
+    # waited for it instead of taking its output, both sides would wait for each other forever.
+    os.set_blocking(master, False)
+    pending = bytearray()
+    ctl_open = True
     try:
         os.fstat(3)
-        inputs.append(3)
     except OSError:
-        pass
+        ctl_open = False
     ctl_buf = b""
     try:
         while True:
             try:
-                ready, _, _ = select.select(inputs, [], [], 1.0)
+                inputs = [master]
+                if len(pending) < MAX_PENDING:
+                    inputs.append(0)
+                if ctl_open:
+                    inputs.append(3)
+                ready, writable, _ = select.select(inputs, [master] if pending else [], [], 1.0)
             except InterruptedError:
                 continue
             if master in ready:
                 try:
                     data = os.read(master, 65536)
+                except BlockingIOError:
+                    data = None
                 except OSError as e:
                     if e.errno == errno.EIO:  # program exited
                         data = b""
                     else:
                         raise
-                if not data:
+                if data == b"":
                     break
-                write_all(1, data)
+                if data:
+                    write_all(1, data)
             if 0 in ready:
                 data = os.read(0, 65536)
                 if not data:  # Obsidian is gone
                     break
-                write_all(master, data)
+                pending += data
+            if pending and (master in writable or 0 in ready):
+                try:
+                    del pending[: os.write(master, pending)]
+                except BlockingIOError:
+                    pass
+                except OSError as e:
+                    if e.errno != errno.EIO:  # program exited: the next read ends the loop
+                        raise
+                    pending.clear()
             if 3 in ready:
                 data = os.read(3, 4096)
                 if not data:
-                    inputs.remove(3)
+                    ctl_open = False
                 else:
                     ctl_buf += data
                     while b"\n" in ctl_buf:

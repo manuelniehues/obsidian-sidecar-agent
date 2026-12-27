@@ -646,6 +646,13 @@ export class AgentPanelView extends ItemView {
             .setIcon("pencil")
             .onClick(() => this.plugin.renameTerminal(s)),
         );
+        if (s.running && s.bgId)
+          m.addItem((i) =>
+            i
+              .setTitle(t("menu.reconnect"))
+              .setIcon("plug")
+              .onClick(() => s.reconnect()),
+          );
         m.addItem((i) =>
           i
             .setTitle(t("menu.restart"))

@@ -1,7 +1,7 @@
 // Sidecar Agent – real terminal sessions for Claude Code and Antigravity in the right sidebar
 // (top: sessions and search, middle: terminal, bottom: info and actions), with renaming,
 // per-session model and effort, parallel sessions, a reading view and usage limits.
-import { Events, FileSystemAdapter, MarkdownView, Menu, Notice, Plugin, TFile } from "obsidian";
+import { Events, FileSystemAdapter, MarkdownView, Menu, Notice, Platform, Plugin, TFile } from "obsidian";
 import { shell } from "electron";
 import fs from "fs";
 import os from "os";
@@ -149,6 +149,16 @@ export default class SidecarAgentPlugin extends Plugin {
         const v = this.panel?.active;
         if (!v?.running) return false;
         if (!checking) v.interrupt();
+        return true;
+      },
+    });
+    this.addCommand({
+      id: "reconnect",
+      name: t("cmd.reconnect"),
+      checkCallback: (checking) => {
+        const v = this.panel?.active;
+        if (!v?.running || !v.bgId) return false;
+        if (!checking) v.reconnect();
         return true;
       },
     });
@@ -1856,6 +1866,27 @@ export default class SidecarAgentPlugin extends Plugin {
       return JSON.parse(stdout) || [];
     } catch {
       return [];
+    }
+  }
+
+  /**
+   * Keeps what a frozen connection looked like (process list, on macOS also call stacks), so the cause
+   * can be found later. Holds no conversation text; only the last five reports are kept.
+   */
+  async saveStallReport(helperPid, id) {
+    const ask = (file, args) => run(file, args, { timeout: 5000 }).then((r) => r.stdout, (e) => `(${e.message.split("\n")[0]})\n`);
+    try {
+      const [ps, agents] = await Promise.all([ask("/bin/ps", ["-axo", "pid,ppid,stat,%cpu,rss,etime,ucomm"]), this.claudeAgents()]);
+      const child = ps.split("\n").map((l) => l.trim().split(/\s+/)).find((c) => c[1] === String(helperPid))?.[0];
+      const worker = agents.find((x) => x.id === id);
+      const pids = [helperPid, child, worker?.pid].filter(Boolean).map(String);
+      const stacks = Platform.isMacOS ? await Promise.all(pids.map((p) => ask("/usr/bin/sample", [p, "1"]))) : [];
+      const head = `session ${id}, helper ${helperPid}, client ${child || "-"}, worker ${worker?.pid || "-"} (${worker?.state || "not listed"})\n`;
+      const names = fs.readdirSync(CACHE_DIR).filter((f) => /^stall-\d+\.txt$/.test(f)).sort();
+      for (const f of names.slice(0, Math.max(0, names.length - 4))) fs.rmSync(path.join(CACHE_DIR, f), { force: true });
+      fs.writeFileSync(path.join(CACHE_DIR, `stall-${Date.now()}.txt`), [head, ps, ...stacks].join("\n"));
+    } catch (e) {
+      console.warn("[sidecar-agent] stall report", e);
     }
   }
 
