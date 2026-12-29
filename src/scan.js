@@ -1,4 +1,4 @@
-// Sidecar Agent – scan button left of the inbox button: one click scans the page on the flatbed (no
+// Sidecar Agent – scan button left of the inbox button: one click scans what is in the scanner (no
 // question asked), puts the PDF into the inbox folder and starts the inbox run with the agent's default model.
 import { Notice, normalizePath } from "obsidian";
 import { execFile } from "child_process";
@@ -10,7 +10,7 @@ import { AGENTS, expandHome } from "./util";
 import { TaskButton } from "./task-button";
 import { fillPrompt, parseFolders } from "./task-logic";
 
-const SCAN_TIMEOUT_MS = 5 * 60000;
+const SCAN_TIMEOUT_MS = 15 * 60000; // a full feeder with 100 sheets takes about 4 minutes
 
 /** "Scan 2026-12-10 14-05-33.pdf" */
 export function scanFileName(d = new Date()) {
