@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Scan button: when the feeder halts in the middle of a stack (double feed, paper jam), nothing is lost. A window shows the last safe sheet, you put the rest back in and continue, and everything becomes one PDF. Sheets that were put in twice are recognised. Closing the window keeps the scan, the next click on the scan button brings it back. This needs a scan command that supports it (exit code 8 and `BLATT n` on stderr, options `--sitzung`, `--weiter`, `--fertig`, `--verwerfen`).
+- New setting "More scan folders": a right click on the scan button scans into one of them. The session then follows the rules for that folder instead of running the inbox.
+
 ## 1.25.0
 
 - New file button (setting "Show the file button" in the inbox section, off by default). A paper clip left of the scan and inbox buttons lists the newest files from Desktop and Downloads, with a preview for images, PDFs and other documents. A click puts the file into the prompt line as a mention, without sending, so you can add what to do with it. Handy in full screen, where dragging a file in from Finder is awkward. iPhone photos (HEIC) are converted to JPEG first, because Claude cannot read HEIC. "Other file …" opens the file dialog. The folders can be changed in the settings. Command "Insert a file from Desktop or Downloads".

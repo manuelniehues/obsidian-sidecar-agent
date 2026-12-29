@@ -84,6 +84,7 @@ export const DEFAULT_SETTINGS = {
   scanEnabled: false, // scan button left of the inbox button: scan the flatbed, then process the inbox
   scanCommand: "~/bin/escl-scan", // called with the output PDF path; exit 2 = scanner offline, 3 = busy
   scanFolder: "", // where the scan goes; empty = first inbox folder outside the vault, else the vault inbox
+  scanMoreFolders: "", // right click on the scan button: scan into one of these instead
   scanAgent: "agy", // always with the agent's default model
   presets: [], // standard tasks: {name, agent, model, effort, initialPrompt, withNote}
   agyIds: [], // Antigravity conversations started in this vault (agy often stores no working folder)
@@ -760,6 +761,18 @@ export class SidecarSettingTab extends PluginSettingTab {
             .onChange(async (v) => {
               s.scanFolder = v.trim();
               await save();
+            }),
+        );
+      new Setting(el)
+        .setName(t("set.scanMoreFolders"))
+        .setDesc(t("set.scanMoreFoldersDesc"))
+        .addTextArea((tx) =>
+          tx
+            .setPlaceholder("~/scans/office")
+            .setValue(s.scanMoreFolders || "")
+            .onChange(async (v) => {
+              s.scanMoreFolders = v.trim();
+              await p.saveSettings();
             }),
         );
       new Setting(el)

@@ -1233,3 +1233,19 @@ body.sa-resizing.sa-resizing * {
   font-size: var(--font-ui-smaller);
   color: var(--text-faint);
 }
+
+/* Halted scan: last safe sheet, front and back */
+.sa-scan-halt-pages {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+}
+.sa-scan-halt-pages img {
+  max-width: 48%;
+  max-height: 55vh;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+}
+.sa-scan-halt-reason {
+  color: var(--text-warning);
+}
