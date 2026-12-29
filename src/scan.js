@@ -18,6 +18,15 @@ export function scanFileName(d = new Date()) {
   return `Scan ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}.pdf`;
 }
 
+/** What the scan command noticed about the page order: stderr lines "FOLGE …" or "NOTE …" (sorted) and "HINWEIS …" or "WARNING …". */
+export function scanNotes(stderr) {
+  return String(stderr || "")
+    .split(/\r?\n/)
+    .map((l) => /^(?:FOLGE|NOTE|HINWEIS|WARNING)\s+(.+)$/.exec(l.trim())?.[1])
+    .filter(Boolean)
+    .join("; ");
+}
+
 export class ScanButton {
   constructor(plugin) {
     this.plugin = plugin;
@@ -86,7 +95,7 @@ export class ScanButton {
       await fs.promises.mkdir(dir, { recursive: true });
       const file = path.join(dir, scanFileName());
       await fs.promises.copyFile(tmp, file);
-      return await this.startInbox(file);
+      return await this.startInbox(file, scanNotes(r.msg));
     } catch (e) {
       new Notice(t("scan.failed", { msg: e.message }), 10000);
       this.button.setPhase("idle");
@@ -98,14 +107,14 @@ export class ScanButton {
   }
 
   /** The inbox run with the inbox message, plus a line naming the new scan. Model: the agent's default. */
-  async startInbox(file) {
+  async startInbox(file, notes = "") {
     const s = this.s;
     const inbox = this.plugin.inbox;
     await inbox?.scan();
     const folder = normalizePath(s.inboxFolder || "INBOX");
     const template = (s.inboxPrompt || "").trim() || t("inbox.defaultPrompt");
     const body = fillPrompt(template, { folder, folders: [folder, ...parseFolders(s.inboxExtraFolders)], files: inbox?.files || [file] });
-    const hint = t("scan.hint", { file: file.replace(os.homedir(), "~") });
+    const hint = t("scan.hint", { file: file.replace(os.homedir(), "~") }) + (notes ? ` ${t("scan.notes", { notes })}` : "");
     // A slash command on one line takes the hint as its argument; a longer message gets it as a paragraph
     const prompt = body.startsWith("/") && !body.includes("\n") ? `${body} ${hint}` : `${body}\n\n${hint}`;
     const background = s.inboxBackground !== false;
